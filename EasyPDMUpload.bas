@@ -163,7 +163,7 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2026-11-24.4"
+Private Const MACRO_REVISION As String = "2026-12-01.1"
 Private Const SW_SAVE_AS_SILENT As Long = 1                 ' swSaveAsOptions_e.swSaveAsOptions_Silent -- UNVERIFIED against a
                                                              ' live SolidWorks install, confirm on first real test (see
                                                              ' UploadStepAttachment).
@@ -213,6 +213,11 @@ Private gLockedShown As Boolean
 ' Czy ten bieg zalozyl juz liste postepu (zob. ProgressStart) -- pojedyncza czesc nie
 ' przechodzi przez drzewo zlozenia, wiec main zaklada wtedy liste z jedna pozycja.
 Private gProgressStarted As Boolean
+' A server that refused the 3D view's mesh once in this run (older than EasyPDM 26.12.1 -- for an STL,
+' the release after it -- or an
+' allow-list of file types without .glb/.stl) -- the remaining files skip exporting one.
+' Reset at the start of every run, like the flags above.
+Private gMeshRefused As Boolean
 ' Uzytkownik kliknal "Anuluj" w panelu postepu -- zob. TransferCancelled. Zerowana na
 ' starcie main: zmienne modulu VBA potrafia przezyc miedzy uruchomieniami makra, a
 ' pozostawiona tu prawda zatrzymywalaby kazdy kolejny bieg, zanim by ruszyl.
@@ -3471,6 +3476,76 @@ Sub UploadStepAttachment(ByVal swModel As Object, ByVal itemId As String, ByVal 
     ' stronie serwera (zob. MapDelete w AttachmentEndpoints.cs), wiec nie zostaja sieroty.
     UploadModelImageAttachment swModel, itemId, itemNumber, name, revision
 
+    ' The light model the web app turns in 3D goes with the STEP too, and is deleted with it
+    ' on the server. See UploadMeshAttachment.
+    UploadMeshAttachment swModel, itemId, itemNumber, name, revision
+
+    On Error GoTo 0
+End Sub
+
+' Saves a light model of swModel for EasyPDM's 3D view (EasyPDM 26.12.1 and later) and uploads
+' it as the attachment role="mesh". The web app never reads the STEP for this: the model is
+' tessellated here, once, by SolidWorks itself.
+'
+' First as GLB -- SolidWorks' Extended Reality export (File > Save As > .glb, SolidWorks 2019 and
+' later; newer versions may compress it with Draco, which the web app also reads). If that Save
+' As fails (an older SolidWorks, or the format not reachable this way), as STL, which every
+' SolidWorks writes and the server turns into a GLB (StlToGlb.cs, in the EasyPDM release after
+' 26.12.1).
+'
+' Tolerant like UploadStepAttachment: the real upload is done by now, so a failed export only
+' means no 3D view. A refused upload (an older server, or an allow-list without the file type)
+' is logged once and the rest of the run skips the export.
+'
+' UNVERIFIED against a live SolidWorks install -- confirm on the first real run:
+'   - that IModelDocExtension.SaveAs to a ".glb" path picks the Extended Reality exporter, as
+'     the same call does for ".step" and ".png" (the log says which format was used);
+'   - that an assembly's STL is one file (SolidWorks' STL option "Save all components of an
+'     assembly in a single file"); with separate files the Dir check below finds none, the
+'     STL step logs a failure and the assembly simply has no 3D view.
+Sub UploadMeshAttachment(ByVal swModel As Object, ByVal itemId As String, ByVal itemNumber As Long, ByVal name As String, ByVal revision As Long)
+    On Error Resume Next
+    If gMeshRefused Then Exit Sub
+
+    Dim tempBase As String
+    tempBase = Environ$("TEMP") & "\EasyPDM_mesh_" & Format(Now, "yyyymmddhhnnss") & CStr(Int(Rnd * 100000))
+
+    Dim meshPath As String, meshExt As String
+    Dim saveErrors As Long, saveWarnings As Long
+    Dim saveOk As Boolean
+    meshPath = ""
+
+    Dim formats(0 To 1) As String
+    formats(0) = "glb"
+    formats(1) = "stl"
+    Dim i As Long
+    For i = 0 To 1
+        Err.Clear
+        saveErrors = 0
+        saveWarnings = 0
+        saveOk = swModel.Extension.SaveAs(tempBase & "." & formats(i), 0, SW_SAVE_AS_SILENT, Nothing, saveErrors, saveWarnings)
+        If saveOk And Err.Number = 0 And Dir(tempBase & "." & formats(i)) <> "" Then
+            meshPath = tempBase & "." & formats(i)
+            meshExt = formats(i)
+            Exit For
+        End If
+        LogLine "3D view: " & UCase(formats(i)) & " export failed for item " & itemId & " (SaveAs errors=" & saveErrors & ", warnings=" & saveWarnings & ", err=" & Err.Number & ")."
+    Next i
+    If meshPath = "" Then Exit Sub
+
+    Dim meshDisplayName As String
+    meshDisplayName = RecordNameFor(itemId, itemNumber, name) & "." & RevisionLabel(revision) & "." & meshExt
+
+    Err.Clear
+    ApiUploadFile "/items/" & itemId & "/attachments", meshPath, meshDisplayName, "role", "mesh"
+    If Err.Number <> 0 Then
+        gMeshRefused = True
+        LogLine "3D view: the server did not take the " & UCase(meshExt) & " (" & Err.Description & ") -- it needs EasyPDM 26.12.1 or later for a GLB, the release after it for an STL, and ." & meshExt & " among its allowed file types if it has a list. No more 3D models in this run."
+    Else
+        LogLine "Uploaded the 3D view's mesh for item " & itemId & " as """ & meshDisplayName & """ (" & UCase(meshExt) & ", " & FileLen(meshPath) & " bytes)."
+    End If
+
+    Kill meshPath
     On Error GoTo 0
 End Sub
 
@@ -4977,6 +5052,7 @@ Function UploadPartOrAssemblyDoc(ByVal swModel As Object, ByVal filePath As Stri
     gTopPresetPdf = False
     gLockedShown = False
     gProgressStarted = False
+    gMeshRefused = False
     If itemTypeGuess = "assembly" Then
         If ProcessAssemblyTree(swModel, edgesForTop, targetFolder, lockedComponents) Then
             LogLine "Cancelled during assembly tree processing -- done."

@@ -6,6 +6,9 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+### Added
+- **A model to turn in 3D in EasyPDM.** Next to the STEP and the picture, Upload now sends a light 3D model, which EasyPDM shows as a model to turn in the item panel: SolidWorks' own Extended Reality export (.glb, SolidWorks 2019 and later, Draco-compressed in newer versions), or an STL when that export is not available, which the server converts. Needs EasyPDM 26.12.1 or later for the GLB and the EasyPDM release after it for an STL; on a server with a list of allowed file types, add `.glb` (and `.stl`) to it. A refused or failed export only leaves the item without the 3D view; the run log says why. Not yet tried on a live SolidWorks.
+
 ## [0.9.2]
 
 **In short:** the target folder of Download and Upload no longer nests a new subfolder on every run.
