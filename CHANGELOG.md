@@ -12,7 +12,7 @@ The first release numbered by date — year.month.day of the release, as EasyPDM
 
 **In short:** Upload now sends a light 3D model with the STEP, which EasyPDM shows as a model to turn in the item panel.
 
-Update: close SOLIDWORKS, unpack the new zip over the old folder and run `install.cmd` as administrator again. The 3D view needs [EasyPDM 26.12.1](https://github.com/pawelcel/EasyPDM/releases/tag/v26.12.1) or later (the STL fallback [26.12.7](https://github.com/pawelcel/EasyPDM/releases/tag/v26.12.7)); on a server with a list of allowed file types, add `.glb` and `.stl` to it.
+Update: close SOLIDWORKS, unpack the new zip over the old folder and run `install.cmd` as administrator again. The 3D view needs [EasyPDM 26.12.1](https://github.com/pawelcel/EasyPDM/releases/tag/v26.12.1) or later (the STL fallback [26.12.6](https://github.com/pawelcel/EasyPDM/releases/tag/v26.12.6)); on a server with a list of allowed file types, add `.glb` and `.stl` to it.
 
 ### Added
 - **A model to turn in 3D in EasyPDM.** Next to the STEP and the picture, Upload sends a light 3D model: SolidWorks' own Extended Reality export (.glb, SolidWorks 2019 and later, Draco-compressed in newer versions, which EasyPDM decodes), or an STL when that export is not available, which the server converts. A refused or failed export only leaves the item without the 3D view; the run log (`%TEMP%\EasyPDM_macro.log`, lines starting "3D view:") says why. Tried on a live SolidWorks with a part and an assembly (Draco-compressed GLB); the STL fallback has not met a SolidWorks that needed it yet.
