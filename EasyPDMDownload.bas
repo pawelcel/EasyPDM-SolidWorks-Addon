@@ -434,7 +434,17 @@ End Sub
 ' and remembered, and a relative one stored by an older macro is not offered again.
 Function GetDownloadFolder() As String
     GetDownloadFolder = GetSetting(APP_SETTINGS_NAME, SETTINGS_SECTION, "DownloadFolder", "")
-    If Not IsAbsoluteFolder(GetDownloadFolder) Then GetDownloadFolder = ""
+    ' Checked with a trailing backslash: a drive's root is stored without it ("D:"), and was
+    ' then refused here, so the folder was asked for again on every run.
+    If Not IsAbsoluteFolder(GetDownloadFolder & "\") Then GetDownloadFolder = ""
+End Function
+
+' The folder downloaded and uploaded files go to: the one picked with the add-in's Folder
+' button (or answered here before), used without asking each time. Asked only while none is
+' set -- the first run, or a macro used without the add-in.
+Function TargetFolder(ByVal prompt As String, ByVal title As String) As String
+    TargetFolder = GetDownloadFolder()
+    If TargetFolder = "" Then TargetFolder = AskTargetFolder(prompt, title)
 End Function
 
 Function IsAbsoluteFolder(ByVal path As String) As Boolean
@@ -1769,7 +1779,7 @@ Sub main()
     End If
 
     Dim targetDir As String
-    targetDir = AskTargetFolder(T("PromptTargetFolder"), T("TitleDownloadFromPdm"))
+    targetDir = TargetFolder(T("PromptTargetFolder"), T("TitleDownloadFromPdm"))
     If targetDir = "" Then Exit Sub
 
     On Error GoTo Failed

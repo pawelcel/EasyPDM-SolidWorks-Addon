@@ -50,6 +50,7 @@ namespace EasyPDM.SolidWorksAddin
         {
             ("Upload", "Send the active document to EasyPDM", nameof(OnUpload), nameof(OnDocumentEnable), "U", Color.FromArgb(29, 78, 216)),
             ("Download", "Download an item from EasyPDM with its components", nameof(OnDownload), "", "D", Color.FromArgb(21, 128, 61)),
+            ("Folder", "Choose the folder for downloaded and uploaded files", nameof(OnFolder), "", "F", Color.FromArgb(161, 98, 7)),
             ("Lock", "Lock the active document's item for editing, or release your lock", nameof(OnLock), nameof(OnLockEnable), "L", Color.FromArgb(180, 83, 9)),
             ("Log in/out", "Log in to EasyPDM (approved in the browser), or log out", nameof(OnAccount), nameof(OnAccountEnable), "A", Color.FromArgb(71, 85, 105)),
             ("Panel", "Show the EasyPDM document panel", nameof(OnPanel), "", "P", Color.FromArgb(14, 116, 144)),
@@ -311,6 +312,32 @@ namespace EasyPDM.SolidWorksAddin
         {
             ToggleLock();
             RefreshPanel();
+        }
+
+        /// Picks the folder the macros download into and upload from, once, instead of their
+        /// asking for it on every run. Kept in the registry value the macros read.
+        public void OnFolder()
+        {
+            try
+            {
+                using (var dialog = new System.Windows.Forms.FolderBrowserDialog
+                {
+                    Description = T("Choose the folder for downloaded and uploaded files"),
+                    ShowNewFolderButton = true,
+                })
+                {
+                    var current = Settings.DownloadFolder;
+                    if (current.Length > 0) dialog.SelectedPath = current.EndsWith(":") ? current + "\\" : current;
+                    if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || dialog.SelectedPath.Length == 0) return;
+                    Settings.DownloadFolder = dialog.SelectedPath;
+                    Log.Line("Download folder set to " + dialog.SelectedPath);
+                    Tell(T("Files are downloaded to and uploaded from {0}", dialog.SelectedPath));
+                }
+            }
+            catch (Exception e)
+            {
+                Tell(T("Could not save the folder: {0}", e.Message), swMessageBoxIcon_e.swMbWarning);
+            }
         }
 
         public void OnPanel()

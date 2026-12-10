@@ -34,6 +34,20 @@ namespace EasyPDM.SolidWorksAddin
             }
         }
 
+        /// The folder downloaded and uploaded files go to, shared with the macros, which read it
+        /// under the same name and no longer ask for a folder while one is set. "" when none is.
+        /// A drive's root is stored as "D:", without the backslash, as the macros expect it.
+        public static string DownloadFolder
+        {
+            get => Get("DownloadFolder", "");
+            set
+            {
+                var folder = (value ?? "").TrimEnd('\\', '/');
+                using (var key = Registry.CurrentUser.CreateSubKey(Key))
+                    key.SetValue("DownloadFolder", folder);
+            }
+        }
+
         /// The API address, e.g. "http://server:5000/api".
         public static string BaseUrl => Get("ApiBaseUrl", DefaultBaseUrl).TrimEnd('/');
 

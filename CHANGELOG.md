@@ -6,6 +6,9 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+### Added
+- **A Folder button.** The add-in's new Folder command picks the folder downloaded and uploaded files go to, once; Upload and Download use it without asking for a folder on every run, and ask only while none is set (the first run, or a macro used without the add-in). A drive's root (`D:\`) chosen in the macros' own prompt is no longer refused and asked for again each time.
+
 ## [26.12.7]
 
 The first release numbered by date — year.month.day of the release, as EasyPDM and the other add-ons are since December 2026. It follows 0.9.2.
