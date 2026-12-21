@@ -6,6 +6,12 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+## [26.12.21]
+
+**In short:** the 3D view no longer stays empty when SolidWorks writes a GLB without the model.
+
+Update: close SOLIDWORKS, unpack the new zip over the old add-in folder and run `install.cmd` again. Only the Upload macro changed. An item that already shows an empty 3D view gets a new one with its next Upload.
+
 ### Fixed
 - **Empty 3D view.** SolidWorks can report a successful GLB export and write a file of a few kilobytes without the model (seen with SolidWorks 2025); Upload sent it, and EasyPDM showed "The 3D model could not be loaded". Upload now looks into the GLB and sends an STL instead when the model is missing or incomplete, and the run log says so. Needs EasyPDM 26.12.6 or later, with `.stl` among the allowed file types if the server has a list. ([#3](https://github.com/pawelcel/EasyPDM-SolidWorks-Addon/issues/3))
 
