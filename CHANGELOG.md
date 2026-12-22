@@ -6,6 +6,9 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+### Fixed
+- **3D view of an assembly's components.** After uploading an assembly, every component showed the whole assembly in 3D instead of itself, and the upload took very long, because SolidWorks makes the GLB from the active window. Upload now makes each component's document active for that export and then returns to the one you were working in. The next Upload of the assembly with its components replaces the wrong 3D views.
+
 ## [26.12.21]
 
 **In short:** the 3D view no longer stays empty when SolidWorks writes a GLB without the model.

@@ -163,7 +163,7 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2026-12-20.1"
+Private Const MACRO_REVISION As String = "2026-12-22.1"
 ' True makes every upload send the 3D view as STL instead of GLB: only to try the STL way on a
 ' SolidWorks whose GLB export works. Always False in a release.
 Private Const MESH_TEST_STL As Boolean = False
@@ -3515,6 +3515,11 @@ End Sub
 ' model: a real model cannot have more triangles than its GLB has bytes of geometry, not even
 ' Draco-compressed. A plain plate stays a GLB, which keeps its colours; a hollow file does not.
 '
+' The GLB is made from the ACTIVE window, not from the document SaveAs is called on: every
+' component of an uploaded assembly got the whole assembly as its 3D view (issue #4, SolidWorks
+' 2025). So the document is made active first, as for the picture, and the one the user worked in
+' comes back right after the export. A document that cannot be made active is sent as an STL.
+'
 ' Tolerant like UploadStepAttachment: the real upload is done by now, so a failed export only
 ' means no 3D view. A refused upload (an older server, or an allow-list without the file type)
 ' is logged once and the rest of the run skips that format (both, when it was the GLB).
@@ -3536,7 +3541,14 @@ Sub UploadMeshAttachment(ByVal swModel As Object, ByVal itemId As String, ByVal 
     glbPath = ""
     stlPath = ""
     geometryBytes = 0
-    If Not MESH_TEST_STL Then glbPath = ExportMesh(swModel, itemId, tempBase & ".glb")
+
+    Dim prevActiveTitle As String
+    prevActiveTitle = ActiveDocTitle()
+    Dim isActive As Boolean
+    isActive = MakeDocActive(swModel)
+    If Not isActive Then LogLine "3D view: the document of item " & itemId & " could not be made active -- its GLB would show another one, trying an STL."
+
+    If isActive And Not MESH_TEST_STL Then glbPath = ExportMesh(swModel, itemId, tempBase & ".glb")
     If glbPath <> "" Then
         geometryBytes = GlbGeometryBytes(glbPath)
         If geometryBytes = 0 Then LogLine "3D view: the GLB SolidWorks wrote for item " & itemId & " has no geometry (" & FileLen(glbPath) & " bytes)."
@@ -3554,6 +3566,9 @@ Sub UploadMeshAttachment(ByVal swModel As Object, ByVal itemId As String, ByVal 
             End If
         End If
     End If
+
+    ' Before anything below can leave the procedure or wait for the server.
+    ReturnToDoc prevActiveTitle
 
     Dim meshPath As String, meshExt As String
     meshPath = ""
@@ -3584,6 +3599,37 @@ Sub UploadMeshAttachment(ByVal swModel As Object, ByVal itemId As String, ByVal 
 
     Kill meshPath
     On Error GoTo 0
+End Sub
+
+' Title of the document whose window is active, "" when there is none.
+Private Function ActiveDocTitle() As String
+    On Error Resume Next
+    ActiveDocTitle = ""
+    If Not swApp.ActiveDoc Is Nothing Then ActiveDocTitle = swApp.ActiveDoc.GetTitle()
+End Function
+
+' Makes swModel the active document; True only when SolidWorks really has it active afterwards.
+' Compared by path: a call that failed quietly must not pass, and titles may lack the extension.
+Private Function MakeDocActive(ByVal swModel As Object) As Boolean
+    Dim activateErrors As Long
+    Dim wantedPath As String, activePath As String
+    On Error Resume Next
+    MakeDocActive = False
+    wantedPath = swModel.GetPathName()
+    activePath = swApp.ActiveDoc.GetPathName()
+    If LCase(activePath) <> LCase(wantedPath) Then
+        swApp.ActivateDoc2 swModel.GetTitle(), True, activateErrors
+        activePath = ""
+        activePath = swApp.ActiveDoc.GetPathName()
+    End If
+    MakeDocActive = (wantedPath <> "" And LCase(activePath) = LCase(wantedPath))
+End Function
+
+' Back to the document that was active before MakeDocActive.
+Private Sub ReturnToDoc(ByVal title As String)
+    Dim activateErrors As Long
+    On Error Resume Next
+    If title <> "" And title <> ActiveDocTitle() Then swApp.ActivateDoc2 title, True, activateErrors
 End Sub
 
 ' Saves swModel to filePath, whose extension picks the format; returns the path, or "" when
