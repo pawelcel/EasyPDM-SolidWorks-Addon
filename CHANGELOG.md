@@ -6,8 +6,14 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+## [26.12.22]
+
+**In short:** after uploading an assembly, every component shows its own 3D model again.
+
+Update: close SOLIDWORKS, unpack the new zip over the old add-in folder and run `install.cmd` again. Only the Upload macro changed. Components that already show the whole assembly get their own 3D view with the next Upload of the assembly together with its components.
+
 ### Fixed
-- **3D view of an assembly's components.** After uploading an assembly, every component showed the whole assembly in 3D instead of itself, and the upload took very long, because SolidWorks makes the GLB from the active window. Upload now makes each component's document active for that export and then returns to the one you were working in. The next Upload of the assembly with its components replaces the wrong 3D views.
+- **3D view of an assembly's components.** After uploading an assembly, every component showed the whole assembly in 3D instead of itself, and the upload took very long, because SolidWorks makes the GLB from the active window. Upload now makes each component's document active for that export and then returns to the one you were working in. The next Upload of the assembly with its components replaces the wrong 3D views. ([#4](https://github.com/pawelcel/EasyPDM-SolidWorks-Addon/issues/4))
 
 ## [26.12.21]
 
