@@ -163,7 +163,7 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2026-12-22.1"
+Private Const MACRO_REVISION As String = "2026-12-22.2"
 ' True makes every upload send the 3D view as STL instead of GLB: only to try the STL way on a
 ' SolidWorks whose GLB export works. Always False in a release.
 Private Const MESH_TEST_STL As Boolean = False
@@ -2319,8 +2319,12 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
     ' "newFilename" -- without this check, repeated uploads while the revision letter stays
     ' the same (e.g. several saves in a row while still "w_pracy", no status change) would
     ' each add ANOTHER "cad" attachment instead of replacing the one for THIS revision,
-    ' accumulating indefinitely (confirmed in practice). Delete any previous attachment with
-    ' the exact same name first, so re-uploading the same revision replaces it instead.
+    ' accumulating indefinitely (confirmed in practice). Any previous attachment with the exact
+    ' same name is deleted, so re-uploading the same revision replaces it instead -- but only
+    ' AFTER the new one is on the server: deleted first, an interrupted upload left the item
+    ' without its file. A current server replaces it by itself, and the delete then answers 404.
+    Dim previousIds As New Collection
+    Dim previousId As Variant
     Dim existingCadAttachments As Object
     On Error Resume Next
     Set existingCadAttachments = ApiGet("/items/" & itemId & "/attachments")
@@ -2329,10 +2333,7 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
         Dim existingCad As Variant
         For Each existingCad In existingCadAttachments
             If JsonGetString(existingCad, "fileName", "") = newFilename Then
-                On Error Resume Next
-                ApiDeleteRequest "/attachments/" & JsonGetString(existingCad, "id", "")
-                On Error GoTo 0
-                Exit For
+                previousIds.Add JsonGetString(existingCad, "id", "")
             End If
         Next existingCad
     End If
@@ -2343,6 +2344,13 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
     Else
         ApiUploadFile "/items/" & itemId & "/attachments", filePath, newFilename, "role", role
     End If
+
+    ' Reached only when the upload succeeded: ApiUploadFile raises an error otherwise.
+    For Each previousId In previousIds
+        On Error Resume Next
+        ApiDeleteRequest "/attachments/" & CStr(previousId)
+        On Error GoTo 0
+    Next previousId
     RenameAndUpload = True
 End Function
 

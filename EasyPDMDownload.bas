@@ -35,8 +35,9 @@ Option Explicit
 '      file. Without this, an assembly built on links to external, saved files would have
 '      nothing to resolve those links against when opened.
 '   3. For each file: if the target folder already has a file with the EXACT same name
-'      (i.e. the same revision) and the same size as on the server, it is skipped (not
-'      downloaded again).
+'      (i.e. the same revision) and the same content as on the server, it is left alone. A
+'      different one is replaced only when the user agrees, and is kept beside it under
+'      another name (see PutDownloadedFile).
 '   4. If the folder already has a file for the same item but an OLDER revision, and the
 '      server has a newer one, asks whether to download the newer one instead of silently
 '      overwriting or silently keeping the outdated file.
@@ -129,6 +130,9 @@ Private g_Lang As String
 ' defined" was seen on gLogText on a live SolidWorks 2026 install, matching the same
 ' relocation already applied to EasyPDMUpload.bas's swApp for the same reason.
 Private gLogText As String
+
+' The answer to "replace the files changed here?" (vbYes/vbNo), asked once in a run; 0 = not yet.
+Private gReplaceAnswer As Long
 
 ' Klucz pozycji odhaczanej na liscie postepu jako NASTEPNA. Pobieranie idzie przez
 ' DownloadItem wolane z dwoch miejsc (dokument glowny i rekurencja po dzieciach), a ta
@@ -245,6 +249,14 @@ Private Function T_PL(ByVal key As String) As String
         Case "PromptTargetFolder": T_PL = "Folder docelowy:"
         Case "TitleDownloadFromPdm": T_PL = "Pobieranie z PDM"
         Case "TitleNewerRevision": T_PL = "Nowsza rewizja"
+        Case "TitleLocalDiffers": T_PL = "Zmienione pliki w folderze"
+        Case "LocalDiffers1": T_PL = " w folderze pobierania rozni sie od pliku w EasyPDM: zmieniono go tutaj albo od tego czasu wyslano nowszy."
+        Case "LocalDiffers2": T_PL = "Zastapic go? Twoj plik zostanie obok pod inna nazwa. Nie = zostaje bez zmian."
+        Case "LocalDiffers3": T_PL = "Odpowiedz dotyczy wszystkich takich plikow w tym pobieraniu."
+        Case "Dl_Mine": T_PL = "moja"
+        Case "Dl_LocalKept": T_PL = ": rozni sie od pliku w EasyPDM, zostaje Twoj plik."
+        Case "Dl_LocalMoved": T_PL = "  Twoj zmieniony plik zachowano jako "
+        Case "Dl_LocalInUse": T_PL = ": plik jest otwarty albo zablokowany, zostaje bez zmian."
         Case "NewerRevisionPart1": T_PL = "Folder zawiera juz "
         Case "NewerRevisionPart2": T_PL = " w rewizji "
         Case "NewerRevisionPart3": T_PL = ", ale biezaca wersja na serwerze to rewizja "
@@ -297,6 +309,14 @@ Private Function T_EN(ByVal key As String) As String
         Case "PromptTargetFolder": T_EN = "Target folder:"
         Case "TitleDownloadFromPdm": T_EN = "Download from PDM"
         Case "TitleNewerRevision": T_EN = "Newer revision"
+        Case "TitleLocalDiffers": T_EN = "Changed files in the folder"
+        Case "LocalDiffers1": T_EN = " in the download folder is not the file EasyPDM has: it was changed here, or a newer one has been uploaded since."
+        Case "LocalDiffers2": T_EN = "Replace it? Your file is kept beside it under another name. With No it stays as it is."
+        Case "LocalDiffers3": T_EN = "The answer applies to every such file in this download."
+        Case "Dl_Mine": T_EN = "mine"
+        Case "Dl_LocalKept": T_EN = ": differs from the one in EasyPDM, your file stays."
+        Case "Dl_LocalMoved": T_EN = "  Your changed file is kept as "
+        Case "Dl_LocalInUse": T_EN = ": the file is open or locked, so it stays as it is."
         Case "NewerRevisionPart1": T_EN = "The folder already has "
         Case "NewerRevisionPart2": T_EN = " at revision "
         Case "NewerRevisionPart3": T_EN = ", but the current one on the server is revision "
@@ -349,6 +369,14 @@ Private Function T_DE(ByVal key As String) As String
         Case "PromptTargetFolder": T_DE = "Zielordner:"
         Case "TitleDownloadFromPdm": T_DE = "Download von PDM"
         Case "TitleNewerRevision": T_DE = "Neuere Revision"
+        Case "TitleLocalDiffers": T_DE = "Geaenderte Dateien im Ordner"
+        Case "LocalDiffers1": T_DE = " im Downloadordner ist nicht die Datei aus EasyPDM: Sie wurde hier geaendert, oder inzwischen wurde eine neuere hochgeladen."
+        Case "LocalDiffers2": T_DE = "Ersetzen? Ihre Datei bleibt unter anderem Namen daneben erhalten. Bei Nein bleibt sie unveraendert."
+        Case "LocalDiffers3": T_DE = "Die Antwort gilt fuer alle solchen Dateien dieses Downloads."
+        Case "Dl_Mine": T_DE = "meine"
+        Case "Dl_LocalKept": T_DE = ": weicht von der Datei in EasyPDM ab, Ihre Datei bleibt."
+        Case "Dl_LocalMoved": T_DE = "  Ihre geaenderte Datei bleibt erhalten als "
+        Case "Dl_LocalInUse": T_DE = ": Datei ist geoeffnet oder gesperrt und bleibt unveraendert."
         Case "NewerRevisionPart1": T_DE = "Der Ordner enthaelt bereits "
         Case "NewerRevisionPart2": T_DE = " in Revision "
         Case "NewerRevisionPart3": T_DE = ", aber die aktuelle Version auf dem Server ist Revision "
@@ -1396,7 +1424,7 @@ End Sub
 
 ' ============================================================================
 ' Download logic -- picks the attachment matching the item's current revision, skips files
-' already present at the same size, asks before replacing an older local revision,
+' already present with the same content, asks before replacing an older local revision,
 ' recurses into assembly children.
 ' ============================================================================
 
@@ -1540,6 +1568,96 @@ Sub WriteBytesToFile(ByRef bytes() As Byte, ByVal targetPath As String)
     stream.Close
 End Sub
 
+' Whether the file at targetPath holds exactly these bytes: 1 yes, 0 no, -1 it cannot be read.
+' The size alone is no answer -- a change that keeps it passed for "current".
+Private Function FileHoldsBytes(ByRef bytes() As Byte, ByVal targetPath As String) As Long
+    Dim stream As Object
+    Dim localBytes() As Byte
+    Dim readErr As Long
+    On Error Resume Next
+    Err.Clear
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 1 ' adTypeBinary
+    stream.Open
+    stream.LoadFromFile targetPath
+    readErr = Err.Number
+    If readErr = 0 Then
+        If stream.Size = 0 Then
+            stream.Close
+            FileHoldsBytes = 0
+            Exit Function
+        End If
+        localBytes = stream.Read
+        readErr = Err.Number
+    End If
+    stream.Close
+    On Error GoTo 0
+    If readErr <> 0 Then
+        FileHoldsBytes = -1
+        Exit Function
+    End If
+
+    If UBound(localBytes) - LBound(localBytes) <> UBound(bytes) - LBound(bytes) Then Exit Function
+    ' Byte arrays assigned to strings compare in one call; a loop over megabytes takes seconds.
+    ' An odd last byte is no whole character, so it is compared by itself.
+    If localBytes(UBound(localBytes)) <> bytes(UBound(bytes)) Then Exit Function
+    Dim localText As String
+    Dim serverText As String
+    localText = localBytes
+    serverText = bytes
+    If StrComp(localText, serverText, vbBinaryCompare) = 0 Then FileHoldsBytes = 1
+End Function
+
+' Puts the server's file at targetPath and reports it. A different file already there may be
+' somebody's work since the last download, so it gives way only when the user agrees, and is
+' kept beside under another name even then.
+Private Sub PutDownloadedFile(ByRef bytes() As Byte, ByVal targetPath As String, ByVal label As String)
+    Dim fileName As String
+    fileName = Mid(targetPath, InStrRev(targetPath, "\") + 1)
+    ' Scripting.FileSystemObject, not Name/Dir: it takes any Unicode character in the path.
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If fso.FileExists(targetPath) Then
+        Dim same As Long
+        same = FileHoldsBytes(bytes, targetPath)
+        If same = 1 Then
+            AppendLog "  " & label & T("Dl_AlreadyInFolder")
+            Exit Sub
+        ElseIf same = -1 Then
+            AppendLog "  " & fileName & T("Dl_LocalInUse")
+            Exit Sub
+        End If
+
+        If gReplaceAnswer = 0 Then
+            gReplaceAnswer = MsgBoxFront(fileName & T("LocalDiffers1") & vbCrLf & vbCrLf & T("LocalDiffers2") & _
+                vbCrLf & vbCrLf & T("LocalDiffers3"), vbYesNo + vbQuestion + vbDefaultButton2, T("TitleLocalDiffers"))
+        End If
+        If gReplaceAnswer <> vbYes Then
+            AppendLog "  " & fileName & T("Dl_LocalKept")
+            Exit Sub
+        End If
+
+        Dim dotPos As Long
+        dotPos = InStrRev(targetPath, ".")
+        Dim keptPath As String
+        keptPath = Left(targetPath, dotPos - 1) & " (" & T("Dl_Mine") & " " & Format(Now, "yyyy-mm-dd hh.nn.ss") & ")" & Mid(targetPath, dotPos)
+        Dim moveErr As Long
+        On Error Resume Next
+        Err.Clear
+        fso.MoveFile targetPath, keptPath
+        moveErr = Err.Number
+        On Error GoTo 0
+        If moveErr <> 0 Then
+            AppendLog "  " & fileName & T("Dl_LocalInUse")
+            Exit Sub
+        End If
+        AppendLog T("Dl_LocalMoved") & Mid(keptPath, InStrRev(keptPath, "\") + 1)
+    End If
+
+    WriteBytesToFile bytes, targetPath
+    AppendLog T("Dl_Saved") & fileName
+End Sub
+
 ' Downloads the current CAD file of Part/Assembly "item" into targetDir (see rules 3 and 4
 ' in the module header). Returns the path to the file that ends up in the folder (freshly
 ' downloaded, already there, or -- if the user declined the newer revision -- the old one
@@ -1597,17 +1715,10 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
     Dim targetPath As String
     targetPath = targetDir & "\" & currentName
 
-    If Dir(targetPath) <> "" Then
-        Dim sameSize As Boolean
-        On Error Resume Next
-        sameSize = (FileLen(targetPath) = JsonGetLong(current, "fileSize", -1))
-        On Error GoTo 0
-        If sameSize Then
-            AppendLog "  " & label & T("Dl_AlreadyInFolder")
-            DownloadItem = targetPath
-            Exit Function
-        End If
-    End If
+    ' With this revision's file already in the folder there is nothing to ask about older ones;
+    ' whether it may be replaced is PutDownloadedFile's question.
+    Dim alreadyHere As Boolean
+    alreadyHere = CreateObject("Scripting.FileSystemObject").FileExists(targetPath)
 
     Dim older As Collection
     Set older = LocalRevisionFiles(targetDir, number, name)
@@ -1617,7 +1728,7 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
         If entry(1) <> targetPath Then olderOtherRevision.Add entry
     Next entry
 
-    If olderOtherRevision.Count > 0 Then
+    If olderOtherRevision.Count > 0 And Not alreadyHere Then
         Dim revLabels As String
         revLabels = ""
         For Each entry In olderOtherRevision
@@ -1662,8 +1773,7 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
     End If
 
     EnsureDirectory targetDir
-    WriteBytesToFile bytes, targetPath
-    AppendLog T("Dl_Saved") & currentName
+    PutDownloadedFile bytes, targetPath, label
 
     ' Also fetch and save (never Open) any "drawing"-role attachment for this revision,
     ' alongside the part/assembly file -- so manually opening it later in SolidWorks
@@ -1684,29 +1794,18 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
         Dim drawingPath As String
         drawingPath = targetDir & "\" & drawingName
 
-        Dim drawingAlreadyThere As Boolean
-        drawingAlreadyThere = False
-        If Dir(drawingPath) <> "" Then
-            On Error Resume Next
-            drawingAlreadyThere = (FileLen(drawingPath) = JsonGetLong(currentDrawing, "fileSize", -1))
-            On Error GoTo 0
-        End If
-
-        If Not drawingAlreadyThere Then
-            Dim drawingBytes() As Byte
-            On Error Resume Next
-            Err.Clear
-            drawingBytes = ApiGetBinary("/attachments/" & JsonGetString(currentDrawing, "id", "") & "/file")
-            Dim drawingErrNum As Long, drawingErrDesc As String
-            drawingErrNum = Err.Number
-            drawingErrDesc = Err.Description
-            On Error GoTo 0
-            If drawingErrNum = 0 Then
-                WriteBytesToFile drawingBytes, drawingPath
-                AppendLog T("Dl_Saved") & drawingName
-            Else
-                AppendLog "  " & label & T("Dl_ErrorDownloadingMid") & drawingName & " (" & drawingErrDesc & ")."
-            End If
+        Dim drawingBytes() As Byte
+        On Error Resume Next
+        Err.Clear
+        drawingBytes = ApiGetBinary("/attachments/" & JsonGetString(currentDrawing, "id", "") & "/file")
+        Dim drawingErrNum As Long, drawingErrDesc As String
+        drawingErrNum = Err.Number
+        drawingErrDesc = Err.Description
+        On Error GoTo 0
+        If drawingErrNum = 0 Then
+            PutDownloadedFile drawingBytes, drawingPath, drawingName
+        Else
+            AppendLog "  " & label & T("Dl_ErrorDownloadingMid") & drawingName & " (" & drawingErrDesc & ")."
         End If
     End If
 
@@ -1767,6 +1866,7 @@ End Sub
 Sub main()
     LogLine "=== EasyPDM download macro started ==="
     gCancelledFromBrowser = False
+    gReplaceAnswer = 0
 
     On Error Resume Next
     Set swApp = Application.SldWorks

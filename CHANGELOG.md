@@ -6,6 +6,10 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+### Fixed
+- **An interrupted upload keeps the previous file.** Upload deleted the item's CAD file of the same revision, or its drawing, before sending the new one, so a lost connection left the item without a file. It is now deleted only once the new one is on the server.
+- **Download keeps your changes.** A file in the download folder was judged by its size alone: changed and of another size, it was overwritten without a word; changed and of the same size, it passed for current. Download now compares the content of parts, assemblies and drawings. For files that differ you are asked once per download, and even when you agree your file is kept beside it as `… (mine date time)`; a file that is open or locked stays as it is.
+
 ## [26.12.22]
 
 **In short:** after uploading an assembly, every component shows its own 3D model again.
