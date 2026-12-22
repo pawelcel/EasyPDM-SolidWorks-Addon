@@ -163,7 +163,7 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2026-12-22.2"
+Private Const MACRO_REVISION As String = "2026-12-22.3"
 ' True makes every upload send the 3D view as STL instead of GLB: only to try the STL way on a
 ' SolidWorks whose GLB export works. Always False in a release.
 Private Const MESH_TEST_STL As Boolean = False
@@ -2332,7 +2332,8 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
     If Not existingCadAttachments Is Nothing Then
         Dim existingCad As Variant
         For Each existingCad In existingCadAttachments
-            If JsonGetString(existingCad, "fileName", "") = newFilename Then
+            ' The role as well: a plain attachment somebody gave the same name is not this file.
+            If JsonGetString(existingCad, "fileName", "") = newFilename And JsonGetString(existingCad, "role", "") = role Then
                 previousIds.Add JsonGetString(existingCad, "id", "")
             End If
         Next existingCad
