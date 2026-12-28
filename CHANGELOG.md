@@ -6,6 +6,12 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+## [26.12.28.1]
+
+**In short:** the macros show an item's number the way EasyPDM does, with prefix and zeros, also when it is hexadecimal. If you skipped 26.12.28, this version includes it: Download no longer overwrites designs you have changed, and an interrupted upload no longer costs the item its file.
+
+Update: close SOLIDWORKS, unpack the new zip over the old add-in folder and run `install.cmd` again. Both macros changed. The EasyPDM server stays as it is.
+
 ### Changed
 - **The number as EasyPDM shows it.** The macros' windows and the file property `EasyPDM_ItemNumber` now carry the whole number, e.g. `C0005` or the hexadecimal `E001F`. Before, they gave the plain decimal number: `5`, and `31` for `E001F`. A title block of your own that prints this property shows the prefix and the zeros from the next Upload on.
 
