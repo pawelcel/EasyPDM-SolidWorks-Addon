@@ -2481,6 +2481,26 @@ Sub UploadDrawingForActiveDoc(ByVal swModel As Object, ByVal filePath As String)
 
     Dim re As Object
     Set re = CreateObject("VBScript.RegExp")
+
+    ' First the number as it is shown ("C0005", or "E001F" when the server gives hexadecimal
+    ' numbers): it cannot be read out of the name as a decimal one. An older server does not
+    ' know this request; the decimal number below is then asked about as before.
+    Dim labelItem As Object
+    re.Pattern = "^([A-Za-z]*[0-9A-Fa-f]+)\s*(?:\(|\.)"
+    If re.Test(fname) Then
+        On Error Resume Next
+        Err.Clear
+        Set labelItem = ApiGet("/items/by-label/" & re.Execute(fname)(0).SubMatches(0))
+        If Err.Number <> 0 Then Set labelItem = Nothing
+        On Error GoTo 0
+    End If
+    If Not labelItem Is Nothing Then
+        If JsonGetString(labelItem, "recordName") <> "" And FileNameMatchesRecord(fname, JsonGetString(labelItem, "recordName")) Then
+            UploadDrawingToItemNatively swModel, filePath, labelItem
+            Exit Sub
+        End If
+    End If
+
     ' [A-Za-z]*0* przed numerem: nazwa moze miec literowy prefiks rodzaju i zera
     ' wiodace, a pliki sprzed wlaczenia tych ustawien maja sam numer -- oba musza pasowac.
     ' Po nazwie rekordu moze stac "(" (nazwa elementu) albo od razu "." (gdy nazwa jest

@@ -1380,7 +1380,7 @@ End Function
 ' Builds a regex matching this macro family's naming convention: "number (name).REVISION."
 ' -- group 1 is the revision letter. Same name EasyPDMUpload.bas gives files, so downloads
 ' and uploads always agree.
-Private Function NewRevisionRegex(ByVal itemNumber As Long, ByVal name As String) As Object
+Private Function NewRevisionRegex(ByVal itemNumber As Long, ByVal name As String, ByVal numberLabel As String) As Object
     Dim re As Object
     Set re = CreateObject("VBScript.RegExp")
     re.IgnoreCase = True
@@ -1391,7 +1391,12 @@ Private Function NewRevisionRegex(ByVal itemNumber As Long, ByVal name As String
     ' Czlon "(nazwa)" jest OPCJONALNY: po wylaczeniu nazwy elementu w nazwie rekordu
     ' (Ustawienia -> Numeracja) zalacznik nazywa sie samym numerem, np. "C0005.A.sldprt".
     ' Grupa nieprzechwytujaca (?:...), zeby SubMatches(0) dalej byl litera rewizji.
-    re.Pattern = "^[A-Za-z]*0*" & itemNumber & "\s*(?:\(" & RegexEscape(name) & "\))?\.([A-Za-z]+)\."
+    ' numberLabel: the number as the server shows it; a hexadecimal one ("E001F") does not
+    ' contain the decimal number at all.
+    Dim numberPattern As String
+    numberPattern = "[A-Za-z]*0*" & itemNumber
+    If numberLabel <> "" Then numberPattern = "(?:" & numberPattern & "|" & RegexEscape(numberLabel) & ")"
+    re.Pattern = "^" & numberPattern & "\s*(?:\(" & RegexEscape(name) & "\))?\.([A-Za-z]+)\."
     Set NewRevisionRegex = re
 End Function
 
@@ -1490,7 +1495,7 @@ Private Function FindCurrentAttachment(ByVal item As Object, ByVal attachments A
     End If
 
     Dim re As Object
-    Set re = NewRevisionRegex(number, name)
+    Set re = NewRevisionRegex(number, name, JsonGetString(item, "itemNumberLabel", ""))
 
     Dim a As Variant
     Dim lastMatch As Object
@@ -1530,10 +1535,10 @@ End Function
 ' Local files in targetDir matching this item's naming convention (any revision) -- used
 ' to detect "I already have an older revision" (see DownloadItem). Returns a Collection of
 ' 2-element Variant arrays (revision label, full path).
-Private Function LocalRevisionFiles(ByVal targetDir As String, ByVal itemNumber As Long, ByVal name As String) As Collection
+Private Function LocalRevisionFiles(ByVal targetDir As String, ByVal itemNumber As Long, ByVal name As String, ByVal numberLabel As String) As Collection
     Dim result As New Collection
     Dim re As Object
-    Set re = NewRevisionRegex(itemNumber, name)
+    Set re = NewRevisionRegex(itemNumber, name, numberLabel)
 
     Dim fname As String
     fname = Dir(targetDir & "\*.*")
@@ -1721,7 +1726,7 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
     alreadyHere = CreateObject("Scripting.FileSystemObject").FileExists(targetPath)
 
     Dim older As Collection
-    Set older = LocalRevisionFiles(targetDir, number, name)
+    Set older = LocalRevisionFiles(targetDir, number, name, JsonGetString(item, "itemNumberLabel", ""))
     Dim olderOtherRevision As New Collection
     Dim entry As Variant
     For Each entry In older
