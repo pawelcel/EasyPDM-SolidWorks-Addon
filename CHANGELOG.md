@@ -6,7 +6,7 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
-## [26.12.28.1]
+## [26.12.29]
 
 **In short:** the macros show an item's number the way EasyPDM does, with prefix and zeros, also when it is hexadecimal. If you skipped 26.12.28, this version includes it: Download no longer overwrites designs you have changed, and an interrupted upload no longer costs the item its file.
 
