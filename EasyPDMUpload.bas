@@ -163,10 +163,13 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2026-12-22.3"
+Private Const MACRO_REVISION As String = "2026-12-28.1"
 ' True makes every upload send the 3D view as STL instead of GLB: only to try the STL way on a
 ' SolidWorks whose GLB export works. Always False in a release.
 Private Const MESH_TEST_STL As Boolean = False
+
+' Item id -> its number as shown, filled by RecordNameFor and read by NumberTextFor.
+Private shownNumbers As Object
 ' A GLB with less geometry than this many bytes is compared with an STL of the same model -- see
 ' UploadMeshAttachment. A larger one is taken as it is, without the cost of a second export.
 Private Const MESH_SMALL_GLB As Long = 8000
@@ -2075,6 +2078,20 @@ End Function
 ' the web app can show it under its "CAD attachments" section, separately from ordinary,
 ' attachments -- one per revision (unique filename per revision means these ACCUMULATE,
 ' unlike the single-slot "pdf"/"step" roles which replace the previous attachment).
+' The number as EasyPDM shows it ("C0005", or "E001F" when the server gives hexadecimal
+' numbers), from any answer about an item. An older server sends only the plain number.
+Function NumberTextOf(ByVal item As Object) As String
+    NumberTextOf = JsonGetString(item, "itemNumberLabel", "")
+    If NumberTextOf = "" Then NumberTextOf = CStr(JsonGetLong(item, "itemNumber", 0))
+End Function
+
+' The same for an item whose file has just been named by RecordNameFor.
+Function NumberTextFor(ByVal itemId As String, ByVal fallbackNumber As Long) As String
+    NumberTextFor = CStr(fallbackNumber)
+    If shownNumbers Is Nothing Then Exit Function
+    If shownNumbers.Exists(itemId) Then NumberTextFor = shownNumbers(itemId)
+End Function
+
 ' Pelna NAZWA REKORDU tak, jak ma wygladac w nazwie pliku -- gotowa z serwera (recordName:
 ' literowy prefiks rodzaju, zera wiodace i -- zaleznie od ustawienia zamrozonego na elemencie
 ' -- nazwa elementu w nawiasie, zob. Ustawienia -> Numeracja). Dotad makro sklejalo ja z samej
@@ -2101,6 +2118,8 @@ Function RecordNameFor(ByVal itemId As String, ByVal fallbackNumber As Long, ByV
     On Error GoTo 0
 
     If it Is Nothing Then Exit Function
+    If shownNumbers Is Nothing Then Set shownNumbers = CreateObject("Scripting.Dictionary")
+    shownNumbers(itemId) = NumberTextOf(it)
     recordText = JsonGetString(it, "recordName", "")
     ' Nazwa elementu wchodzi do recordName surowa -- sanityzujemy calosc. SanitizeFilename
     ' podmienia tylko znaki zakazane w nazwach plikow, nawiasow nie rusza.
@@ -2176,7 +2195,7 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
     ' a successful upload are now a redundant final refresh, not the only place it happens).
     ' A failure here is logged but NOT fatal, matching this function's existing tolerant
     ' style -- the upload still proceeds even if the file ends up missing the embedded link.
-    SetLinkedItemOn swModel, itemId, CStr(itemNumber), name
+    SetLinkedItemOn swModel, itemId, NumberTextFor(itemId, itemNumber), name
 
     ' Tylko dla wlasciwego pliku CAD (Czesc/Zlozenie) -- rysunek (role="drawing") nie ma masy,
     ' a wyrazenie wskazujace na .SLDDRW nie mialoby czego rozwiazac.
@@ -3442,7 +3461,7 @@ Sub UploadDrawingToItem(ByVal swModel As Object, ByVal filePath As String, ByVal
     name = JsonGetString(item, "fileName", "")
     revision = JsonGetLong(item, "revisionNumber", 1)
 
-    LogLine "Drawing upload: matched item #" & itemNumber & " (" & name & "), uploading as role=drawing."
+    LogLine "Drawing upload: matched item #" & NumberTextOf(item) & " (" & name & "), uploading as role=drawing."
 
     ' The title block first, so the saved .SLDDRW and its PDF carry it.
     FillDrawingSheet swModel, itemId
@@ -3463,7 +3482,7 @@ Sub UploadDrawingToItem(ByVal swModel As Object, ByVal filePath As String, ByVal
     If uploadOk And exportPdf Then
         UploadPdfAttachment swModel, itemId, itemNumber, name, revision
     End If
-    MsgBoxFront T("Dwg_UploadedPrefix") & itemNumber & T("Dwg_UploadedSuffix"), vbInformation, T("AppTitle")
+    MsgBoxFront T("Dwg_UploadedPrefix") & NumberTextOf(item) & T("Dwg_UploadedSuffix"), vbInformation, T("AppTitle")
     Exit Sub
 
 Failed:
@@ -3945,7 +3964,7 @@ Function PushToExistingItem(ByVal swModel As Object, ByVal itemId As String, ByV
     itemNumber = JsonGetLong(item, "itemNumber", 0)
     Dim fileName As String
     fileName = JsonGetString(item, "fileName", "")
-    LogLine "Attaching to existing item #" & itemNumber & " (id " & itemId & "), status """ & currentStatus & """, current revision " & revision
+    LogLine "Attaching to existing item #" & NumberTextOf(item) & " (id " & itemId & "), status """ & currentStatus & """, current revision " & revision
 
     ' Server sends "isLocked" pre-computed alongside "status" (see ItemEndpoints.IsLocked,
     ' the same rule the backend itself enforces) -- prefer it over re-deriving the "which
@@ -3965,7 +3984,7 @@ Function PushToExistingItem(ByVal swModel As Object, ByVal itemId As String, ByV
 
     If currentStatus = "wydany" Then
         Dim proceed As VbMsgBoxResult
-        proceed = MsgBoxFront(T("ItemStatusReleasedPrefix") & itemNumber & T("ItemStatusReleasedSuffix"), vbYesNo + vbQuestion, T("TitleNewRevision"))
+        proceed = MsgBoxFront(T("ItemStatusReleasedPrefix") & NumberTextOf(item) & T("ItemStatusReleasedSuffix"), vbYesNo + vbQuestion, T("TitleNewRevision"))
         If proceed <> vbYes Then
             Set PushToExistingItem = Nothing
             Exit Function
@@ -4002,7 +4021,7 @@ Function PushToExistingItem(ByVal swModel As Object, ByVal itemId As String, ByV
         ' uploading a new file would silently blow away a review in progress, without
         ' asking anyone. Hard-block instead, with a message -- the previous behavior
         ' (silent PATCH + upload) was a bug.
-        MsgBoxFront T("UploadBlockedReviewPrefix") & itemNumber & T("UploadBlockedReviewSuffix"), vbExclamation, T("TitleUploadBlocked")
+        MsgBoxFront T("UploadBlockedReviewPrefix") & NumberTextOf(item) & T("UploadBlockedReviewSuffix"), vbExclamation, T("TitleUploadBlocked")
         Set PushToExistingItem = Nothing
         Exit Function
     End If
@@ -4025,7 +4044,7 @@ Function PushToExistingItem(ByVal swModel As Object, ByVal itemId As String, ByV
             ' allow a direct "w_pracy" -> "wydany" transition -- so instead of a silent/
             ' confusing rollback attempt, we state loudly exactly what happened.
             Err.Raise ERR_API, "EasyPDM", _
-                T("ItemAlreadyChangedPart1") & itemNumber & T("ItemAlreadyChangedPart2") & _
+                T("ItemAlreadyChangedPart1") & NumberTextOf(item) & T("ItemAlreadyChangedPart2") & _
                 revision & T("ItemAlreadyChangedPart3") & _
                 uploadErrDesc & vbCrLf & vbCrLf & _
                 T("ItemAlreadyChangedPart4")
@@ -4266,7 +4285,7 @@ Sub SyncStaleChildren(ByVal parentItemId As String, ByVal localChildIds As Objec
     Dim lines As String
     Dim c As Variant
     For Each c In staleList
-        lines = lines & "- " & JsonGetLong(c, "itemNumber", 0) & "(" & JsonGetString(c, "fileName", "") & ")" & vbCrLf
+        lines = lines & "- " & NumberTextOf(c) & "(" & JsonGetString(c, "fileName", "") & ")" & vbCrLf
     Next c
 
     Dim choice As VbMsgBoxResult
@@ -4422,7 +4441,7 @@ Function ProcessAssemblyTree(ByVal topModel As Object, ByRef edgesForTop As Coll
             Set summaryLinkedInfo = ApiGet("/items/" & summaryLinkedId)
             On Error GoTo 0
             If Not summaryLinkedInfo Is Nothing Then
-                summaryLine = summaryLine & T("AlreadyInPdmAsPrefix") & JsonGetLong(summaryLinkedInfo, "itemNumber", 0) & _
+                summaryLine = summaryLine & T("AlreadyInPdmAsPrefix") & NumberTextOf(summaryLinkedInfo) & _
                               " (" & JsonGetString(summaryLinkedInfo, "fileName", "") & ")"
 
                 ' Already-linked components are ONLY ever referenced, never re-uploaded,
@@ -4440,7 +4459,7 @@ Function ProcessAssemblyTree(ByVal topModel As Object, ByRef edgesForTop As Coll
                 If summaryStatus = "sprawdzany" Or summaryStatus = "wydany" Then
                     summaryLine = summaryLine & " -- " & StatusLabel(summaryStatus) & T("NotSentSuffix")
                     lockedList = lockedList & "- " & Mid(p, InStrRev(p, "\") + 1) & " -- " & StatusLabel(summaryStatus) & vbCrLf
-                    lockedComponents.Add JsonGetLong(summaryLinkedInfo, "itemNumber", 0) & "(" & _
+                    lockedComponents.Add NumberTextOf(summaryLinkedInfo) & "(" & _
                                          JsonGetString(summaryLinkedInfo, "fileName", "") & ") -- " & StatusLabel(summaryStatus)
                 End If
             End If
@@ -4715,7 +4734,7 @@ Function ProcessAssemblyTree(ByVal topModel As Object, ByRef edgesForTop As Coll
             ' path already set (and saved) this same Custom Property BEFORE uploading, so
             ' the file actually sent to the server already carries it. Kept here as cheap
             ' insurance.
-            SetLinkedItemOn childModel, newItemId, CStr(JsonGetLong(created, "itemNumber", 0)), JsonGetString(created, "name", "")
+            SetLinkedItemOn childModel, newItemId, NumberTextFor(newItemId, JsonGetLong(created, "itemNumber", 0)), JsonGetString(created, "name", "")
             pathToItemId.Add filePath, newItemId
             newlyCreatedPaths.Add filePath, True
         Else
@@ -5295,7 +5314,7 @@ Function UploadPartOrAssemblyDoc(ByVal swModel As Object, ByVal filePath As Stri
 
         Dim confirmText As String
         If Not linkedItemInfo Is Nothing Then
-            confirmText = T("AlreadyLinkedConfirmPrefix") & JsonGetLong(linkedItemInfo, "itemNumber", 0) & _
+            confirmText = T("AlreadyLinkedConfirmPrefix") & NumberTextOf(linkedItemInfo) & _
                           " (" & JsonGetString(linkedItemInfo, "fileName", "") & ")" & T("AlreadyLinkedConfirmSuffix")
         Else
             confirmText = T("AlreadyLinkedConfirm")
@@ -5455,8 +5474,8 @@ Function UploadPartOrAssemblyDoc(ByVal swModel As Object, ByVal filePath As Stri
         ' resultInfo above) already set and saved this same Custom Property BEFORE
         ' uploading, so the file actually sent to the server already carries it. Kept here
         ' as cheap insurance for the top-level document specifically.
-        SetLinkedItemOn swModel, linkedItemId, CStr(JsonGetLong(resultInfo, "itemNumber", 0)), JsonGetString(resultInfo, "name", "")
-        LogLine "=== Finished successfully: item #" & JsonGetLong(resultInfo, "itemNumber", 0) & _
+        SetLinkedItemOn swModel, linkedItemId, NumberTextFor(linkedItemId, JsonGetLong(resultInfo, "itemNumber", 0)), JsonGetString(resultInfo, "name", "")
+        LogLine "=== Finished successfully: item #" & NumberTextFor(linkedItemId, JsonGetLong(resultInfo, "itemNumber", 0)) & _
                 ", revision " & JsonGetString(resultInfo, "revisionLabel", "A") & " ==="
 
         ' Bez okna "wyslano element nr X". Raport z calego biegu sklada teraz serwer przy

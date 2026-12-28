@@ -1377,6 +1377,13 @@ Private Function RegexEscape(ByVal s As String) As String
     RegexEscape = result
 End Function
 
+' The number as EasyPDM shows it ("C0005", or "E001F" when the server gives hexadecimal
+' numbers), from any answer about an item. An older server sends only the plain number.
+Function NumberTextOf(ByVal item As Object) As String
+    NumberTextOf = JsonGetString(item, "itemNumberLabel", "")
+    If NumberTextOf = "" Then NumberTextOf = CStr(JsonGetLong(item, "itemNumber", 0))
+End Function
+
 ' Builds a regex matching this macro family's naming convention: "number (name).REVISION."
 ' -- group 1 is the revision letter. Same name EasyPDMUpload.bas gives files, so downloads
 ' and uploads always agree.
@@ -1678,7 +1685,7 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
     Dim name As String
     name = JsonGetString(item, "fileName", "")
     Dim label As String
-    label = number & "(" & name & ")"
+    label = NumberTextOf(item) & "(" & name & ")"
 
     Dim attachments As Object
     On Error Resume Next
@@ -1828,7 +1835,7 @@ Sub DownloadChildrenRecursive(ByVal item As Object, ByVal targetDir As String, B
     Set rows = ApiGet("/items/" & JsonGetString(item, "id", "") & "/children")
     On Error GoTo 0
     If rows Is Nothing Then
-        AppendLog "  " & JsonGetLong(item, "itemNumber", 0) & "(" & JsonGetString(item, "fileName", "") & T("Dl_FetchChildrenFailed")
+        AppendLog "  " & NumberTextOf(item) & "(" & JsonGetString(item, "fileName", "") & T("Dl_FetchChildrenFailed")
         Exit Sub
     End If
 
@@ -1924,7 +1931,7 @@ Sub main()
     SetDownloadFolder targetDir
 
     gLogText = ""
-    AppendLog T("Dl_DownloadingToPrefix") & JsonGetLong(topItem, "itemNumber", 0) & "(" & JsonGetString(topItem, "fileName", "") & T("Dl_DownloadingToMiddle") & targetDir & "..."
+    AppendLog T("Dl_DownloadingToPrefix") & NumberTextOf(topItem) & "(" & JsonGetString(topItem, "fileName", "") & T("Dl_DownloadingToMiddle") & targetDir & "..."
 
     Dim seen As Object
     Set seen = CreateObject("Scripting.Dictionary")

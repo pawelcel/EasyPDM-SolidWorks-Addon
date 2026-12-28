@@ -6,6 +6,9 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+### Changed
+- **The number as EasyPDM shows it.** The macros' windows and the file property `EasyPDM_ItemNumber` now carry the whole number, e.g. `C0005` or the hexadecimal `E001F`. Before, they gave the plain decimal number: `5`, and `31` for `E001F`. A title block of your own that prints this property shows the prefix and the zeros from the next Upload on.
+
 ## [26.12.28]
 
 **In short:** Download no longer overwrites designs you have changed, and an interrupted upload no longer costs the item its file. Updating is recommended for everyone.
