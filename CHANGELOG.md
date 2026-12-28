@@ -6,6 +6,12 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+## [26.12.28]
+
+**In short:** Download no longer overwrites designs you have changed, and an interrupted upload no longer costs the item its file. Updating is recommended for everyone.
+
+Update: close SOLIDWORKS, unpack the new zip over the old add-in folder and run `install.cmd` again. Both macros changed. The EasyPDM server stays as it is; only hexadecimal numbers need EasyPDM 26.12.29.
+
 ### Added
 - **Hexadecimal item numbers.** Upload and Download recognise files named after a hexadecimal number, e.g. `E001F(Bracket).A.SLDPRT`, which EasyPDM 26.12.29 can give (Settings → Numbering).
 
