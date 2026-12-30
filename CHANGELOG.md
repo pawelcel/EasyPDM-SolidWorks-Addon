@@ -6,6 +6,9 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+### Fixed
+- **Download takes the item's CAD file.** An ordinary attachment of the same revision, such as a certificate in PDF, or the file of another CAD program, could be fetched instead of the SOLIDWORKS file. It is now taken only when the item has no CAD file. Of two CAD files of one revision, the newer one is fetched.
+
 ## [26.12.29]
 
 **In short:** the macros show an item's number the way EasyPDM does, with prefix and zeros, also when it is hexadecimal. If you skipped 26.12.28, this version includes it: Download no longer overwrites designs you have changed, and an interrupted upload no longer costs the item its file.

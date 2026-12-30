@@ -1460,13 +1460,15 @@ Private Function FindCurrentAttachment(ByVal item As Object, ByVal attachments A
     ' fallbacks below (newest upload, or the last regex match) could -- and in practice did,
     ' once PDF export was added, since PDF uploads last -- pick a PDF instead of the real
     ' CAD file, causing an error when the macro tried to open it.
-    Dim cadAttachments As New Collection
-    Dim rawAttachment As Variant
-    For Each rawAttachment In attachments
-        Dim attRole As String
-        attRole = JsonGetString(rawAttachment, "role", "")
-        If (attRole = "" And roleFilter = "cad") Or attRole = roleFilter Then cadAttachments.Add rawAttachment
-    Next rawAttachment
+    '
+    ' The file with the role comes first, and of those the SOLIDWORKS one: an item can also hold
+    ' the file of another CAD program. A file without a role (a certificate, a data sheet) is
+    ' taken only when there is no CAD file at all.
+    Dim cadAttachments As Collection
+    Set cadAttachments = AttachmentsOf(attachments, roleFilter, True)
+    If cadAttachments.Count = 0 And roleFilter = "cad" Then Set cadAttachments = AttachmentsOf(attachments, "", True)
+    If cadAttachments.Count = 0 Then Set cadAttachments = AttachmentsOf(attachments, roleFilter, False)
+    If cadAttachments.Count = 0 And roleFilter = "cad" Then Set cadAttachments = AttachmentsOf(attachments, "", False)
     If cadAttachments.Count = 0 Then Exit Function
 
     Dim wantedRevision As Long
@@ -1478,13 +1480,18 @@ Private Function FindCurrentAttachment(ByVal item As Object, ByVal attachments A
     ' needed. Falls back to the naming-convention heuristic below only for attachments
     ' uploaded BEFORE that column existed (revisionNumber missing/0 on every candidate).
     If wantedRevision > 0 Then
+        ' The list is oldest first; the newest of a revision is the current file, as the
+        ' server sees it.
         Dim byRevision As Variant
+        Dim newest As Object
+        Set newest = Nothing
         For Each byRevision In cadAttachments
-            If JsonGetLong(byRevision, "revisionNumber", 0) = wantedRevision Then
-                Set FindCurrentAttachment = byRevision
-                Exit Function
-            End If
+            If JsonGetLong(byRevision, "revisionNumber", 0) = wantedRevision Then Set newest = byRevision
         Next byRevision
+        If Not newest Is Nothing Then
+            Set FindCurrentAttachment = newest
+            Exit Function
+        End If
     End If
 
     Dim number As Long
@@ -1537,6 +1544,21 @@ Private Function FindCurrentAttachment(ByVal item As Object, ByVal attachments A
         idx = idx + 1
         If idx = count Then Set FindCurrentAttachment = a
     Next a
+End Function
+
+' The attachments with exactly this role ("" = none), oldest first; with ownFormat only
+' SOLIDWORKS files.
+Private Function AttachmentsOf(ByVal attachments As Object, ByVal role As String, ByVal ownFormat As Boolean) As Collection
+    Dim result As New Collection
+    Dim a As Variant
+    Dim ext As String
+    For Each a In attachments
+        If JsonGetString(a, "role", "") = role Then
+            ext = LCase(Right(JsonGetString(a, "fileName", ""), 7))
+            If Not ownFormat Or ext = ".sldprt" Or ext = ".sldasm" Or ext = ".slddrw" Then result.Add a
+        End If
+    Next a
+    Set AttachmentsOf = result
 End Function
 
 ' Local files in targetDir matching this item's naming convention (any revision) -- used
