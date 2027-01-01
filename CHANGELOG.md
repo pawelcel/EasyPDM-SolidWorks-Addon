@@ -4,7 +4,7 @@ All notable changes to EasyPDM for SolidWorks are documented in this file. Until
 and the drawing sheet were released with EasyPDM itself; see the
 [EasyPDM changelog](https://github.com/pawelcel/EasyPDM/blob/main/CHANGELOG.md) for that history.
 
-## [27.1.3]
+## [27.1.1]
 
 **In short:** you can send your version of a part or assembly as a candidate beside the valid file, files can keep one name through all revisions, drawings can be items of their own, and Download can fetch just the drawing of a part with its model.
 
