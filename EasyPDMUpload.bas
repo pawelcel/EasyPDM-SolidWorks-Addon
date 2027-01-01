@@ -166,7 +166,7 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2027-01-01.3"
+Private Const MACRO_REVISION As String = "2027-01-01.4"
 ' True makes every upload send the 3D view as STL instead of GLB: only to try the STL way on a
 ' SolidWorks whose GLB export works. Always False in a release.
 Private Const MESH_TEST_STL As Boolean = False
@@ -443,6 +443,8 @@ Private Function T_PL(ByVal key As String) As String
         Case "Dwg_UploadedPrefix": T_PL = "Rysunek przeslany i podpiety do elementu nr "
         Case "Dwg_UploadedSuffix": T_PL = "."
         Case "Dwg_ShowsUnknown": T_PL = "Rysunek jest wyslany, ale pokazuje pliki, ktorych nie ma jeszcze w EasyPDM albo ktorych SolidWorks nie otworzyl, wiec nie sa z nim powiazane:"
+        Case "Dwg_SentPrefix": T_PL = "Rysunek wyslany: "
+        Case "Dwg_SentRevision": T_PL = ", rewizja "
         Case "Dwg_LinksFailed": T_PL = "Rysunek jest wyslany, ale nie udalo sie go powiazac z tym, co pokazuje. Powiazania mozna dodac w przegladarce. "
         Case "AlreadyLinkedConfirm": T_PL = "Ten dokument jest juz powiazany z elementem PDM. Podpiac biezaca wersje jako nowa rewizje/aktualizacje?"
         Case "AlreadyLinkedConfirmPrefix": T_PL = "Ten dokument jest juz powiazany z elementem PDM nr "
@@ -540,6 +542,8 @@ Private Function T_EN(ByVal key As String) As String
         Case "Dwg_UploadedPrefix": T_EN = "Drawing uploaded and attached to item number "
         Case "Dwg_UploadedSuffix": T_EN = "."
         Case "Dwg_ShowsUnknown": T_EN = "The drawing is uploaded, but it shows files that are not in EasyPDM yet or that SOLIDWORKS has not opened, so they are not linked to it:"
+        Case "Dwg_SentPrefix": T_EN = "Drawing uploaded: "
+        Case "Dwg_SentRevision": T_EN = ", revision "
         Case "Dwg_LinksFailed": T_EN = "The drawing is uploaded, but it could not be linked to what it shows. The links can be added in the browser. "
         Case "AlreadyLinkedConfirm": T_EN = "This document is already linked to a PDM item. Attach the current version as a new revision/update?"
         Case "AlreadyLinkedConfirmPrefix": T_EN = "This document is already linked to PDM item #"
@@ -637,6 +641,8 @@ Private Function T_DE(ByVal key As String) As String
         Case "Dwg_UploadedPrefix": T_DE = "Zeichnung hochgeladen und an Element Nr. "
         Case "Dwg_UploadedSuffix": T_DE = " angehaengt."
         Case "Dwg_ShowsUnknown": T_DE = "Die Zeichnung ist hochgeladen, zeigt aber Dateien, die noch nicht in EasyPDM sind oder die SOLIDWORKS nicht geoeffnet hat. Sie sind daher nicht mit ihr verknuepft:"
+        Case "Dwg_SentPrefix": T_DE = "Zeichnung hochgeladen: "
+        Case "Dwg_SentRevision": T_DE = ", Revision "
         Case "Dwg_LinksFailed": T_DE = "Die Zeichnung ist hochgeladen, konnte aber nicht mit dem verknuepft werden, was sie zeigt. Die Verknuepfungen lassen sich im Browser anlegen. "
         Case "AlreadyLinkedConfirm": T_DE = "Dieses Dokument ist bereits mit einem PDM-Element verknuepft. Die aktuelle Version als neue Revision/Aktualisierung anhaengen?"
         Case "AlreadyLinkedConfirmPrefix": T_DE = "Dieses Dokument ist bereits mit PDM-Element Nr. "
@@ -1515,7 +1521,8 @@ End Function
 ' Zwraca True, gdy otwarta karta podjela prosbe -- wtedy NIE otwieramy nowej.
 Function PublishCadRequest(ByVal ticket As String, ByVal name As String, ByVal itemType As String, _
                            ByVal materialName As String, ByVal documentSizeBytes As Long, _
-                           Optional ByVal isComponent As Boolean = False) As Boolean
+                           Optional ByVal isComponent As Boolean = False, _
+                           Optional ByVal suggestedNumber As Long = 0) As Boolean
     On Error Resume Next
     PublishCadRequest = False
 
@@ -1533,6 +1540,7 @@ Function PublishCadRequest(ByVal ticket As String, ByVal name As String, ByVal i
     ' Komponent zlozenia: jego miejsce w strukturze wynika z drzewa CAD, wiec przegladarka
     ' nie pokazuje dla niego wyboru projektu ani rodzica. Zob. BuildBrowserCreateUrl.
     If isComponent Then body = body & ",""component"":true"
+    If suggestedNumber > 0 Then body = body & ",""suggestedItemNumber"":" & CStr(suggestedNumber)
     body = body & "}"
 
     Dim http As Object
@@ -1607,7 +1615,7 @@ Function PublishCadRequest(ByVal ticket As String, ByVal name As String, ByVal i
     On Error GoTo 0
 End Function
 
-Function BuildBrowserCreateUrl(ByVal ticket As String, ByVal name As String, Optional ByVal materialName As String = "", Optional ByVal documentSizeBytes As Long = 0, Optional ByVal itemType As String = "", Optional ByVal isComponent As Boolean = False) As String
+Function BuildBrowserCreateUrl(ByVal ticket As String, ByVal name As String, Optional ByVal materialName As String = "", Optional ByVal documentSizeBytes As Long = 0, Optional ByVal itemType As String = "", Optional ByVal isComponent As Boolean = False, Optional ByVal suggestedNumber As Long = 0) As String
     Dim redirectPath As String
     redirectPath = "/?ticket=" & UrlEncode(ticket)
     If name <> "" Then redirectPath = redirectPath & "&name=" & UrlEncode(name)
@@ -1626,6 +1634,7 @@ Function BuildBrowserCreateUrl(ByVal ticket As String, ByVal name As String, Opt
     ' go samo makro wedlug drzewa CAD. Wybor projektu/rodzica w przegladarce dla kazdej
     ' czesci z osobna pozwalal zbudowac strukture, ktora nie odpowiada zlozeniu.
     If isComponent Then redirectPath = redirectPath & "&component=1"
+    If suggestedNumber > 0 Then redirectPath = redirectPath & "&suggestedItemNumber=" & CStr(suggestedNumber)
     ' Identyfikator biegu: karta go zapamietuje i od tej chwili podejmuje prosby tego biegu
     ' bez otwierania kolejnych kart. Zob. gRunId.
     redirectPath = redirectPath & "&runId=" & UrlEncode(RunId())
@@ -2798,14 +2807,29 @@ Private Function ProposedDrawingName(ByVal baseName As String, ByVal shownDocs A
     Next shownDoc
 End Function
 
+' The number of the first shown model that is in EasyPDM, 0 when none is: picked beforehand when the
+' drawing is attached to an item.
+Private Function FirstShownNumber(ByVal shownDocs As Collection) As Long
+    Dim shownDoc As Variant
+    Dim shownId As String
+    FirstShownNumber = 0
+    For Each shownDoc In shownDocs
+        shownId = ShownItemId(shownDoc)
+        If shownId <> "" Then
+            FirstShownNumber = JsonGetLong(ApiGet("/items/" & shownId), "itemNumber", 0)
+            Exit Function
+        End If
+    Next shownDoc
+End Function
+
 ' The one question of a first upload. Nothing when it was cancelled.
-Function AskWhereDrawingGoes(ByVal proposedName As String) As Object
+Function AskWhereDrawingGoes(ByVal proposedName As String, ByVal suggestedNumber As Long) As Object
     Dim ticket As String
     Dim ticketData As Object
     Set AskWhereDrawingGoes = Nothing
     ticket = NewGuid()
-    If Not PublishCadRequest(ticket, proposedName, "drawing", "", 0) Then
-        OpenUrlInBrowser BuildBrowserCreateUrl(ticket, proposedName, "", 0, "drawing")
+    If Not PublishCadRequest(ticket, proposedName, "drawing", "", 0, False, suggestedNumber) Then
+        OpenUrlInBrowser BuildBrowserCreateUrl(ticket, proposedName, "", 0, "drawing", False, suggestedNumber)
     End If
     Set ticketData = WaitForTicket(ticket)
     If ticketData Is Nothing Then Exit Function
@@ -2880,12 +2904,14 @@ Sub SendDrawing(ByVal swModel As Object, ByVal filePath As String)
     Dim linkProblem As String, unknownList As String
     Dim unknownFile As Variant
     Dim failNum As Long, failText As String
+    Dim isUpdate As Boolean
     gProgressStarted = False
     Set unknownFiles = CreateObject("Scripting.Dictionary")
 
     On Error GoTo Failed
     Set shownDocs = ShownDocuments(swModel, unknownFiles)
     Set targetItem = SentDrawingItem(swModel, filePath)
+    isUpdate = Not targetItem Is Nothing
 
     ' A new part drawn at once: it goes first when the user agrees, so that the drawing can be
     ' attached or linked to it.
@@ -2914,7 +2940,7 @@ Sub SendDrawing(ByVal swModel As Object, ByVal filePath As String)
     ProgressMark TOP_DOCUMENT_PROGRESS_KEY, "active"
 
     If targetItem Is Nothing Then
-        Set targetItem = AskWhereDrawingGoes(ProposedDrawingName(BaseNameFromPath(filePath), shownDocs))
+        Set targetItem = AskWhereDrawingGoes(ProposedDrawingName(BaseNameFromPath(filePath), shownDocs), FirstShownNumber(shownDocs))
         If targetItem Is Nothing Then
             If Not gCancelledFromBrowser Then MsgBoxFront T("CancelledNothingSent"), vbInformation, T("AppTitle")
             LogLine "=== Finished: the question where the drawing goes was cancelled/timed out ==="
@@ -2955,6 +2981,11 @@ Sub SendDrawing(ByVal swModel As Object, ByVal filePath As String)
             unknownList = unknownList & "- " & unknownFile & vbCrLf
         Next unknownFile
         MsgBoxFront T("Dwg_ShowsUnknown") & vbCrLf & vbCrLf & unknownList, vbInformation, T("AppTitle")
+    End If
+    ' An update opens no browser, where a first upload shows its result, so it is said here.
+    If isUpdate And linkProblem = "" And unknownFiles.Count = 0 Then
+        MsgBoxFront T("Dwg_SentPrefix") & NumberTextOf(targetItem) & "(" & JsonGetString(sentInfo, "name", "") & ")" & _
+                    T("Dwg_SentRevision") & JsonGetString(sentInfo, "revisionLabel", "A") & ".", vbInformation, T("AppTitle")
     End If
     Exit Sub
 

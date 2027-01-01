@@ -133,6 +133,8 @@ Private gLogText As String
 
 ' The answer to "replace the files changed here?" (vbYes/vbNo), asked once in a run; 0 = not yet.
 Private gReplaceAnswer As Long
+' Where SaveOwnDrawing put the drawing of the last item.
+Private gOwnDrawingPath As String
 
 ' Klucz pozycji odhaczanej na liscie postepu jako NASTEPNA. Pobieranie idzie przez
 ' DownloadItem wolane z dwoch miejsc (dokument glowny i rekurencja po dzieciach), a ta
@@ -1069,7 +1071,7 @@ End Sub
 ' the same friendly message itself and lets the caller abort cleanly on an empty result.
 Function BuildBrowserDownloadUrl(ByVal ticket As String) As String
     Dim redirectPath As String
-    redirectPath = "/?ticket=" & UrlEncode(ticket) & "&mode=download&itemType=drawing"
+    redirectPath = "/?ticket=" & UrlEncode(ticket) & "&mode=download&itemType=drawing&drawingExt=slddrw"
 
     On Error GoTo TicketFailed
     Dim loginTicketResponse As Object
@@ -1692,6 +1694,44 @@ Private Sub PutDownloadedFile(ByRef bytes() As Byte, ByVal targetPath As String,
     AppendLog T("Dl_Saved") & fileName
 End Sub
 
+' Also fetches the "drawing"-role attachment of a part or an assembly, alongside its file -- so
+' opening it in SolidWorks resolves its model reference automatically (same folder, matching
+' filename). Purely best-effort: a missing or failed drawing never fails the download of the
+' model. Leaves the path in gOwnDrawingPath, "" when there is none.
+Private Sub SaveOwnDrawing(ByVal item As Object, ByVal attachments As Object, ByVal targetDir As String, ByVal label As String)
+    gOwnDrawingPath = ""
+    Dim currentDrawing As Object
+    Set currentDrawing = FindCurrentAttachment(item, attachments, "drawing")
+    Dim drawingName As String
+    If Not currentDrawing Is Nothing Then
+        drawingName = SafeLeafName(JsonGetString(currentDrawing, "fileName", ""))
+        If drawingName = "" Then
+            AppendLog "  " & label & T("Dl_UnsafeName") & JsonGetString(currentDrawing, "fileName", "") & ")"
+            Set currentDrawing = Nothing
+        End If
+    End If
+    If Not currentDrawing Is Nothing Then
+        Dim drawingPath As String
+        drawingPath = targetDir & "\" & drawingName
+
+        Dim drawingBytes() As Byte
+        On Error Resume Next
+        Err.Clear
+        drawingBytes = ApiGetBinary("/attachments/" & JsonGetString(currentDrawing, "id", "") & "/file")
+        Dim drawingErrNum As Long, drawingErrDesc As String
+        drawingErrNum = Err.Number
+        drawingErrDesc = Err.Description
+        On Error GoTo 0
+        If drawingErrNum = 0 Then
+            EnsureDirectory targetDir
+            PutDownloadedFile drawingBytes, drawingPath, drawingName
+            gOwnDrawingPath = drawingPath
+        Else
+            AppendLog "  " & label & T("Dl_ErrorDownloadingMid") & drawingName & " (" & drawingErrDesc & ")."
+        End If
+    End If
+End Sub
+
 ' Downloads the current CAD file of Part/Assembly "item" into targetDir (see rules 3 and 4
 ' in the module header). Returns the path to the file that ends up in the folder (freshly
 ' downloaded, already there, or -- if the user declined the newer revision -- the old one
@@ -1730,6 +1770,7 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
     End If
     If current Is Nothing Then
         AppendLog "  " & label & T("Dl_NoAttachments")
+        If Not isDrawingItem Then SaveOwnDrawing item, attachments, targetDir, label
         Exit Function
     End If
 
@@ -1818,39 +1859,7 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
     DownloadItem = targetPath
     If isDrawingItem Then Exit Function
 
-    ' Also fetch and save (never Open) any "drawing"-role attachment for this revision,
-    ' alongside the part/assembly file -- so manually opening it later in SolidWorks
-    ' resolves its model reference automatically (same folder, matching filename). Purely
-    ' best-effort: a missing/failed drawing download never fails the whole DownloadItem call,
-    ' since the part/assembly file above is already saved successfully at this point.
-    Dim currentDrawing As Object
-    Set currentDrawing = FindCurrentAttachment(item, attachments, "drawing")
-    Dim drawingName As String
-    If Not currentDrawing Is Nothing Then
-        drawingName = SafeLeafName(JsonGetString(currentDrawing, "fileName", ""))
-        If drawingName = "" Then
-            AppendLog "  " & label & T("Dl_UnsafeName") & JsonGetString(currentDrawing, "fileName", "") & ")"
-            Set currentDrawing = Nothing
-        End If
-    End If
-    If Not currentDrawing Is Nothing Then
-        Dim drawingPath As String
-        drawingPath = targetDir & "\" & drawingName
-
-        Dim drawingBytes() As Byte
-        On Error Resume Next
-        Err.Clear
-        drawingBytes = ApiGetBinary("/attachments/" & JsonGetString(currentDrawing, "id", "") & "/file")
-        Dim drawingErrNum As Long, drawingErrDesc As String
-        drawingErrNum = Err.Number
-        drawingErrDesc = Err.Description
-        On Error GoTo 0
-        If drawingErrNum = 0 Then
-            PutDownloadedFile drawingBytes, drawingPath, drawingName
-        Else
-            AppendLog "  " & label & T("Dl_ErrorDownloadingMid") & drawingName & " (" & drawingErrDesc & ")."
-        End If
-    End If
+    SaveOwnDrawing item, attachments, targetDir, label
 
     DownloadItem = targetPath
 End Function
@@ -2036,7 +2045,11 @@ Sub main()
     On Error GoTo 0
 
     Dim topPath As String
+    gOwnDrawingPath = ""
     topPath = DownloadItem(topItem, targetDir)
+    ' "Download drawing" in the browser: the model comes too, as the drawing is empty without it, but
+    ' the drawing is what gets opened.
+    If JsonGetLong(ticketData, "drawingFile", 0) <> 0 And gOwnDrawingPath <> "" Then topPath = gOwnDrawingPath
     If JsonGetString(topItem, "itemType", "") = "assembly" Then
         DownloadChildrenRecursive topItem, targetDir, seen
     End If
