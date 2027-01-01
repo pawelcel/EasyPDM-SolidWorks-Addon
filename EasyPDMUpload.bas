@@ -166,7 +166,7 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2027-01-01.4"
+Private Const MACRO_REVISION As String = "2027-01-01.5"
 ' True makes every upload send the 3D view as STL instead of GLB: only to try the STL way on a
 ' SolidWorks whose GLB export works. Always False in a release.
 Private Const MESH_TEST_STL As Boolean = False
@@ -241,6 +241,9 @@ Private gCancelledFromBrowser As Boolean
 ' The candidate being sent (SendCandidate): its files go to it instead of the item. "" during an
 ' ordinary upload; main clears it at the start of every run.
 Private gCandidateId As String
+' Components SolidWorks gave no document for although they are not suppressed, by name --
+' collected by VisitAssemblyComponents, shown by WarnAboutComponents.
+Private gNotLoaded As Collection
 
 Private Const SW_SCREENSHOT_BACKGROUND As Long = 3355443   ' RGB(51, 51, 51)
 
@@ -423,6 +426,8 @@ Private Function T_PL(ByVal key As String) As String
         Case "UnsavedDocumentPrompt": T_PL = "Ten dokument nie zostal jeszcze zapisany. Zapisac go teraz jako nowy element w EasyPDM (nazwe i rewizje ustalisz w przegladarce) i kontynuowac?"
         Case "UnsavedComponentsWarningPrefix": T_PL = "W zlozeniu znaleziono "
         Case "UnsavedComponentsWarningSuffix": T_PL = " komponent(-ow) bez zapisanego pliku (wirtualny/nieosadzony) -- NIE zostana wyslane. Zapisz je najpierw recznie w SolidWorks (Plik -> Zapisz), a potem uruchom makro ponownie:"
+        Case "NotLoadedComponents": T_PL = "Tych komponentow SolidWorks nie wczytal, wiec nie bedzie ich w wysylanym BOM:"
+        Case "SameItemComponents": T_PL = "Te pliki sa powiazane z tym samym elementem EasyPDM, wiec w BOM beda razem jedna pozycja (tak jest po Zapisz jako z powiazanego pliku):"
         Case "MustRunInsideSolidWorks": T_PL = "To makro musi byc uruchomione z poziomu SolidWorks."
         Case "NoActiveSavedDocument": T_PL = "Brak aktywnego, zapisanego dokumentu."
         Case "ExportStepPrompt": T_PL = "Wyeksportowac i wyslac model STEP (podglad 3D)?"
@@ -522,6 +527,8 @@ Private Function T_EN(ByVal key As String) As String
         Case "UnsavedDocumentPrompt": T_EN = "This document hasn't been saved yet. Save it now as a new item in EasyPDM (you'll pick the name and revision in the browser) and continue?"
         Case "UnsavedComponentsWarningPrefix": T_EN = "Found "
         Case "UnsavedComponentsWarningSuffix": T_EN = " component(s) in the assembly with no saved file (virtual/embedded) -- they will NOT be uploaded. Save them manually in SolidWorks first (File -> Save), then run the macro again:"
+        Case "NotLoadedComponents": T_EN = "SolidWorks has not loaded these components, so they will not be in the BOM that is sent:"
+        Case "SameItemComponents": T_EN = "These files are linked to the same EasyPDM item, so they will be one line of the BOM together (as happens after Save As of a linked file):"
         Case "MustRunInsideSolidWorks": T_EN = "This macro must be run from inside SolidWorks."
         Case "NoActiveSavedDocument": T_EN = "No active, saved document."
         Case "ExportStepPrompt": T_EN = "Export and upload STEP model (3D preview)?"
@@ -621,6 +628,8 @@ Private Function T_DE(ByVal key As String) As String
         Case "UnsavedDocumentPrompt": T_DE = "Dieses Dokument wurde noch nicht gespeichert. Jetzt als neues Element in EasyPDM speichern (Name und Revision legen Sie im Browser fest) und fortfahren?"
         Case "UnsavedComponentsWarningPrefix": T_DE = "In der Baugruppe wurden "
         Case "UnsavedComponentsWarningSuffix": T_DE = " Komponente(n) ohne gespeicherte Datei gefunden (virtuell/eingebettet) -- sie werden NICHT hochgeladen. Speichern Sie sie zuerst manuell in SolidWorks (Datei -> Speichern), und starten Sie das Makro dann erneut:"
+        Case "NotLoadedComponents": T_DE = "SolidWorks hat diese Komponenten nicht geladen, daher fehlen sie in der gesendeten Stueckliste:"
+        Case "SameItemComponents": T_DE = "Diese Dateien sind mit demselben EasyPDM-Element verknuepft und bilden in der Stueckliste zusammen eine Position (so nach Speichern unter einer verknuepften Datei):"
         Case "MustRunInsideSolidWorks": T_DE = "Dieses Makro muss innerhalb von SolidWorks ausgefuehrt werden."
         Case "NoActiveSavedDocument": T_DE = "Kein aktives, gespeichertes Dokument."
         Case "ExportStepPrompt": T_DE = "STEP-Modell exportieren und hochladen (3D-Vorschau)?"
@@ -4586,6 +4595,8 @@ Private Sub VisitAssemblyComponents(ByVal parentModel As Object, ByVal parentPat
                 suppErrNum = Err.Number
                 suppErrDesc = Err.Description
                 On Error GoTo 0
+                ' 0 = suppressed: left out on purpose, as in SolidWorks' own BOM.
+                If suppErrNum <> 0 Or suppState <> 0 Then gNotLoaded.Add comp.Name2
                 If suppErrNum <> 0 Then
                     LogLine "Skipping component with no resolvable document: " & comp.Name2 & " (GetSuppression2 failed: " & suppErrDesc & ")"
                 Else
@@ -4652,6 +4663,7 @@ Function DiscoverComponentTree(ByVal topModel As Object) As Object
     Dim topPath As String
     topPath = topModel.GetPathName()
     visited.Add topPath, True
+    Set gNotLoaded = New Collection
     VisitAssemblyComponents topModel, topPath, order, models, edges, visited, unsavedComponentNames
 
     Dim result As Object
@@ -4662,6 +4674,85 @@ Function DiscoverComponentTree(ByVal topModel As Object) As Object
     result.Add "unsavedComponentNames", unsavedComponentNames
     Set DiscoverComponentTree = result
 End Function
+
+Private Sub ResolveLightweight(ByVal topModel As Object)
+    ' Force full resolution of any Lightweight components BEFORE walking the tree --
+    ' IComponent2.GetModelDoc2() returns Nothing for a component that is still Lightweight
+    ' (a SolidWorks performance optimization: only partial data loaded, unrelated to whether
+    ' it LOOKS fully displayed in the graphics area), which otherwise makes every lightweight
+    ' part silently indistinguishable from "no components at all" -- confirmed in practice
+    ' (GetComponents(True) found 2 components, GetModelDoc2() returned Nothing for both).
+    ' ResolveAllLightWeightComponents is an IAssemblyDoc method -- called directly on
+    ' topModel (same as GetComponents below), NOT via .Extension (ModelDocExtension does not
+    ' have this method; a first attempt through .Extension silently failed, see log below).
+    ' Recursive: resolves the whole tree, not just this assembly's direct children.
+    Dim resolveErrNum As Long, resolveErrDesc As String
+    Dim resolvedOk As Boolean
+    On Error Resume Next
+    Err.Clear
+    resolvedOk = topModel.ResolveAllLightWeightComponents(True)
+    resolveErrNum = Err.Number
+    resolveErrDesc = Err.Description
+    On Error GoTo 0
+    If resolveErrNum <> 0 Then
+        LogLine "ResolveAllLightWeightComponents failed (" & resolveErrNum & "): " & resolveErrDesc
+    Else
+        LogLine "ResolveAllLightWeightComponents returned " & resolvedOk
+    End If
+End Sub
+
+' Says which components will not be lines of their own in the BOM, and why -- for an ordinary
+' upload and for a candidate alike.
+Private Sub WarnAboutComponents(ByVal tree As Object)
+    ' Components with no file on disk yet (virtual/embedded, never individually saved) are
+    ' silently excluded from "order" by VisitAssemblyComponents -- surfaced here as one
+    ' explicit warning instead, so the user knows some of what they see in the SolidWorks
+    ' tree won't show up in EasyPDM, rather than wondering why the BOM looks incomplete.
+    Dim unsavedComponentNames As Collection
+    Set unsavedComponentNames = tree("unsavedComponentNames")
+    If unsavedComponentNames.Count > 0 Then
+        Dim unsavedList As String
+        Dim unsavedName As Variant
+        For Each unsavedName In unsavedComponentNames
+            unsavedList = unsavedList & "- " & unsavedName & vbCrLf
+        Next unsavedName
+        MsgBoxFront T("UnsavedComponentsWarningPrefix") & unsavedComponentNames.Count & T("UnsavedComponentsWarningSuffix") & vbCrLf & vbCrLf & unsavedList, _
+               vbExclamation, T("AppTitle")
+        LogLine "Assembly: " & unsavedComponentNames.Count & " component(s) skipped (no file on disk)."
+    End If
+
+    Dim entry As Variant, list As String
+    If gNotLoaded.Count > 0 Then
+        For Each entry In gNotLoaded
+            list = list & "- " & entry & vbCrLf
+        Next entry
+        LogLine "Assembly: not loaded by SolidWorks, left out of the BOM:" & vbCrLf & list
+        MsgBoxFront T("NotLoadedComponents") & vbCrLf & vbCrLf & list, vbExclamation, T("AppTitle")
+    End If
+
+    Dim models As Object, filesOfItem As Object, linkedId As String, shortName As String
+    Set models = tree("models")
+    Set filesOfItem = CreateObject("Scripting.Dictionary")
+    For Each entry In tree("order")
+        linkedId = GetLinkedItemIdOn(models(entry))
+        If linkedId <> "" Then
+            shortName = Mid(entry, InStrRev(entry, "\") + 1)
+            If filesOfItem.Exists(linkedId) Then
+                filesOfItem(linkedId) = filesOfItem(linkedId) & " + " & shortName
+            Else
+                filesOfItem.Add linkedId, shortName
+            End If
+        End If
+    Next entry
+    list = ""
+    For Each entry In filesOfItem.Keys
+        If InStr(filesOfItem(entry), " + ") > 0 Then list = list & "- " & filesOfItem(entry) & vbCrLf
+    Next entry
+    If list <> "" Then
+        LogLine "Assembly: files linked to the same item:" & vbCrLf & list
+        MsgBoxFront T("SameItemComponents") & vbCrLf & vbCrLf & list, vbExclamation, T("AppTitle")
+    End If
+End Sub
 
 ' If topModel is an Assembly, discovers its component tree and (on user consent) sends
 ' every component NOT yet linked to a PDM item (leaves-first), wiring up parent-child
@@ -4803,49 +4894,12 @@ Function ProcessAssemblyTree(ByVal topModel As Object, ByRef edgesForTop As Coll
     ProcessAssemblyTree = False
     If topModel.GetType() <> SW_DOC_ASSEMBLY Then Exit Function
 
-    ' Force full resolution of any Lightweight components BEFORE walking the tree --
-    ' IComponent2.GetModelDoc2() returns Nothing for a component that is still Lightweight
-    ' (a SolidWorks performance optimization: only partial data loaded, unrelated to whether
-    ' it LOOKS fully displayed in the graphics area), which otherwise makes every lightweight
-    ' part silently indistinguishable from "no components at all" -- confirmed in practice
-    ' (GetComponents(True) found 2 components, GetModelDoc2() returned Nothing for both).
-    ' ResolveAllLightWeightComponents is an IAssemblyDoc method -- called directly on
-    ' topModel (same as GetComponents below), NOT via .Extension (ModelDocExtension does not
-    ' have this method; a first attempt through .Extension silently failed, see log below).
-    ' Recursive: resolves the whole tree, not just this assembly's direct children.
-    Dim resolveErrNum As Long, resolveErrDesc As String
-    Dim resolvedOk As Boolean
-    On Error Resume Next
-    Err.Clear
-    resolvedOk = topModel.ResolveAllLightWeightComponents(True)
-    resolveErrNum = Err.Number
-    resolveErrDesc = Err.Description
-    On Error GoTo 0
-    If resolveErrNum <> 0 Then
-        LogLine "ResolveAllLightWeightComponents failed (" & resolveErrNum & "): " & resolveErrDesc
-    Else
-        LogLine "ResolveAllLightWeightComponents returned " & resolvedOk
-    End If
+    ResolveLightweight topModel
 
     Dim tree As Object
     Set tree = DiscoverComponentTree(topModel)
 
-    ' Components with no file on disk yet (virtual/embedded, never individually saved) are
-    ' silently excluded from "order" by VisitAssemblyComponents -- surfaced here as one
-    ' explicit warning instead, so the user knows some of what they see in the SolidWorks
-    ' tree won't show up in EasyPDM, rather than wondering why the BOM looks incomplete.
-    Dim unsavedComponentNames As Collection
-    Set unsavedComponentNames = tree("unsavedComponentNames")
-    If unsavedComponentNames.Count > 0 Then
-        Dim unsavedList As String
-        Dim unsavedName As Variant
-        For Each unsavedName In unsavedComponentNames
-            unsavedList = unsavedList & "- " & unsavedName & vbCrLf
-        Next unsavedName
-        MsgBoxFront T("UnsavedComponentsWarningPrefix") & unsavedComponentNames.Count & T("UnsavedComponentsWarningSuffix") & vbCrLf & vbCrLf & unsavedList, _
-               vbExclamation, T("AppTitle")
-        LogLine "ProcessAssemblyTree: " & unsavedComponentNames.Count & " component(s) skipped (no file on disk)."
-    End If
+    WarnAboutComponents tree
 
     Dim order As Collection
     Set order = tree("order")
@@ -5659,7 +5713,9 @@ Sub SendCandidate(ByVal swModel As Object, ByVal filePath As String)
     If swModel.GetType() = SW_DOC_ASSEMBLY Then
         Dim tree As Object, models As Object, edge As Variant
         Dim bomQty As Object, childId As String
+        ResolveLightweight swModel
         Set tree = DiscoverComponentTree(swModel)
+        WarnAboutComponents tree
         Set models = tree("models")
         Set bomQty = CreateObject("Scripting.Dictionary")
         For Each edge In tree("edges")
@@ -5670,6 +5726,7 @@ Sub SendCandidate(ByVal swModel As Object, ByVal filePath As String)
                     LogLine "Candidate: component " & edge("child") & " is not linked to an item -- done."
                     Exit Sub
                 End If
+                LogLine "Candidate BOM: " & edge("child") & " x " & edge("qty") & " = item " & childId
                 If bomQty.Exists(childId) Then
                     bomQty(childId) = bomQty(childId) + edge("qty")
                 Else

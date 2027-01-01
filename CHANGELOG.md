@@ -18,6 +18,7 @@ and the drawing sheet were released with EasyPDM itself; see the
 - **A drawing sent again is confirmed** with a message that names the item and the revision.
 
 ### Fixed
+- **No component is left out of the BOM without a word.** A candidate of an assembly now loads lightweight components first, as an ordinary upload does; without that they were missing from its BOM. Upload also names the components SOLIDWORKS has not loaded, and the files that are linked to the same EasyPDM item and therefore make one line of the BOM, as happens after "Save As" of a linked file. Suppressed components stay out of the BOM as before.
 - **Download takes the item's CAD file.** An ordinary attachment of the same revision, such as a certificate in PDF, or the file of another CAD program, could be fetched instead of the SOLIDWORKS file. It is now taken only when the item has no CAD file. Of two CAD files of one revision, the newer one is fetched.
 
 ## [26.12.29]
