@@ -4,13 +4,17 @@ All notable changes to EasyPDM for SolidWorks are documented in this file. Until
 and the drawing sheet were released with EasyPDM itself; see the
 [EasyPDM changelog](https://github.com/pawelcel/EasyPDM/blob/main/CHANGELOG.md) for that history.
 
-## [Unreleased]
+## [27.1.3]
+
+**In short:** you can send your version of a part or assembly as a candidate beside the valid file, files can keep one name through all revisions, drawings can be items of their own, and Download can fetch just the drawing of a part with its model.
+
+Update: close SOLIDWORKS, unpack the new zip over the old add-in folder and run `install.cmd` again as administrator. The add-in and both macros changed. Update the EasyPDM server to 27.1.3 first; with an older one the add-in works as before, without the functions that need it.
 
 ### Added
-- **Candidate.** With the new Candidate button pressed, Upload does not replace the item's file: your part or assembly, with its STEP, picture, 3D view, mass, material and components, goes beside it as your candidate, and the project's lead picks in EasyPDM which one becomes valid. It works also while somebody else has the item locked or the item is released. Only the active document is sent, so an assembly's components have to be in EasyPDM already; a drawing is uploaded as before, once the candidate has been picked. Needs EasyPDM 27.1.2 and the newly compiled Upload macro.
+- **Candidate.** With the new Candidate button pressed, Upload does not replace the item's file: your part or assembly, with its STEP, picture, 3D view, mass, material and components, goes beside it as your candidate, and the project's lead picks in EasyPDM which one becomes valid. It works also while somebody else has the item locked or the item is released. Only the active document is sent, so an assembly's components have to be in EasyPDM already; a drawing is uploaded as before, once the candidate has been picked. Needs EasyPDM 27.1.2 and the Upload macro from this zip.
 - **One file name for the life of an item.** When EasyPDM is set to leave the revision out of the CAD file name (Settings → Numbering, from EasyPDM 27.1.2), the part, assembly and drawing files of items created from then on are called `C0005.SLDPRT` in every revision, so assemblies and drawings need no repointing after a new one. STEP and PDF files keep the revision in their name. With an older EasyPDM nothing changes.
 - **Drawings as items of their own.** The first Upload of a drawing asks one thing in the browser: whether it becomes a drawing item with a number, revision and status of its own, or goes to a part or an assembly as before. A drawing item is linked to the parts and assemblies shown on any of its sheets. Later uploads go to the same item without asking, and the PDF always goes along. Download offers drawing items too and fetches the models they show. Needs EasyPDM 27.1.2; with an older one drawings are sent as before.
-- **Download drawing.** When the item picked for Download has a SOLIDWORKS drawing, the browser offers "Download drawing" beside "Download". The model comes along, because the drawing is empty without it, and the drawing is opened. Needs the EasyPDM version after 27.1.2.
+- **Download drawing.** When the item picked for Download has a SOLIDWORKS drawing, the browser offers "Download drawing" beside "Download". The model comes along, because the drawing is empty without it, and the drawing is opened. Needs EasyPDM 27.1.3.
 
 ### Changed
 - **A drawing of a released item can be uploaded.** Upload asks for a new revision first, as it does for the part itself. Until now the server refused the file.
