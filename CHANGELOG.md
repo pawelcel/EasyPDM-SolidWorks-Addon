@@ -9,6 +9,10 @@ and the drawing sheet were released with EasyPDM itself; see the
 ### Added
 - **Candidate.** With the new Candidate button pressed, Upload does not replace the item's file: your part or assembly, with its STEP, picture, 3D view, mass, material and components, goes beside it as your candidate, and the project's lead picks in EasyPDM which one becomes valid. It works also while somebody else has the item locked or the item is released. Only the active document is sent, so an assembly's components have to be in EasyPDM already; a drawing is uploaded as before, once the candidate has been picked. Needs EasyPDM 27.1.2 and the newly compiled Upload macro.
 - **One file name for the life of an item.** When EasyPDM is set to leave the revision out of the CAD file name (Settings → Numbering, from EasyPDM 27.1.2), the part, assembly and drawing files of items created from then on are called `C0005.SLDPRT` in every revision, so assemblies and drawings need no repointing after a new one. STEP and PDF files keep the revision in their name. With an older EasyPDM nothing changes.
+- **Drawings as items of their own.** The first Upload of a drawing asks one thing in the browser: whether it becomes a drawing item with a number, revision and status of its own, or goes to a part or an assembly as before. A drawing item is linked to the parts and assemblies shown on any of its sheets. Later uploads go to the same item without asking, and the PDF always goes along. Download offers drawing items too and fetches the models they show. Needs EasyPDM 27.1.2; with an older one drawings are sent as before.
+
+### Changed
+- **A drawing of a released item can be uploaded.** Upload asks for a new revision first, as it does for the part itself. Until now the server refused the file.
 
 ### Fixed
 - **Download takes the item's CAD file.** An ordinary attachment of the same revision, such as a certificate in PDF, or the file of another CAD program, could be fetched instead of the SOLIDWORKS file. It is now taken only when the item has no CAD file. Of two CAD files of one revision, the newer one is fetched.

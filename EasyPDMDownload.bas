@@ -1069,7 +1069,7 @@ End Sub
 ' the same friendly message itself and lets the caller abort cleanly on an empty result.
 Function BuildBrowserDownloadUrl(ByVal ticket As String) As String
     Dim redirectPath As String
-    redirectPath = "/?ticket=" & UrlEncode(ticket) & "&mode=download"
+    redirectPath = "/?ticket=" & UrlEncode(ticket) & "&mode=download&itemType=drawing"
 
     On Error GoTo TicketFailed
     Dim loginTicketResponse As Object
@@ -1719,8 +1719,15 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
         Exit Function
     End If
 
+    ' A drawing item (EasyPDM 27.1.2) holds its file under the role "drawing".
+    Dim isDrawingItem As Boolean
+    isDrawingItem = (JsonGetString(item, "itemType", "") = "drawing")
     Dim current As Object
-    Set current = FindCurrentAttachment(item, attachments)
+    If isDrawingItem Then
+        Set current = FindCurrentAttachment(item, attachments, "drawing")
+    Else
+        Set current = FindCurrentAttachment(item, attachments)
+    End If
     If current Is Nothing Then
         AppendLog "  " & label & T("Dl_NoAttachments")
         Exit Function
@@ -1742,7 +1749,7 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
     currentDotPos = InStrRev(currentName, ".")
     currentExt = ""
     If currentDotPos > 0 Then currentExt = LCase(Mid(currentName, currentDotPos))
-    If currentExt <> ".sldprt" And currentExt <> ".sldasm" Then
+    If currentExt <> ".sldprt" And currentExt <> ".sldasm" And Not (isDrawingItem And currentExt = ".slddrw") Then
         AppendLog "  " & label & T("Dl_WrongFormatPrefix") & currentExt & T("Dl_WrongFormatSuffix") & currentName & ")"
         Exit Function
     End If
@@ -1808,6 +1815,8 @@ Function DownloadItem(ByVal item As Object, ByVal targetDir As String) As String
 
     EnsureDirectory targetDir
     PutDownloadedFile bytes, targetPath, label
+    DownloadItem = targetPath
+    If isDrawingItem Then Exit Function
 
     ' Also fetch and save (never Open) any "drawing"-role attachment for this revision,
     ' alongside the part/assembly file -- so manually opening it later in SolidWorks
@@ -1892,6 +1901,28 @@ End Sub
 ' inside Sub "main").
 ' ============================================================================
 
+' The parts and assemblies a drawing item shows, read whole. Empty for anything else.
+Private Function ShownItemsOf(ByVal drawingItem As Object) As Collection
+    Dim found As New Collection
+    Dim linkRows As Object, shownItem As Object
+    Dim linkRow As Variant
+    If JsonGetString(drawingItem, "itemType", "") = "drawing" Then
+        On Error Resume Next
+        Set linkRows = ApiGet("/items/" & JsonGetString(drawingItem, "id", "") & "/drawing-links")
+        If linkRows Is Nothing Then
+            AppendLog "  " & NumberTextOf(drawingItem) & "(" & JsonGetString(drawingItem, "fileName", "") & T("Dl_FetchChildrenFailed")
+        Else
+            For Each linkRow In linkRows
+                Set shownItem = Nothing
+                Set shownItem = ApiGet("/items/" & JsonGetString(linkRow, "id", ""))
+                If Not shownItem Is Nothing Then found.Add shownItem
+            Next linkRow
+        End If
+        On Error GoTo 0
+    End If
+    Set ShownItemsOf = found
+End Function
+
 Sub AppendLog(ByVal message As String)
     gLogText = gLogText & message & vbCrLf
     LogLine message
@@ -1964,6 +1995,10 @@ Sub main()
     ' plikow bedzie. Dlatego pytamy serwer o cale poddrzewo jednym zapytaniem
     ' (GET /items/{id}/descendants, jedno zapytanie rekurencyjne w bazie). Deduplikacja po
     ' stronie serwera odpowiada tej po "seen" tutaj, wiec liczby sie zgadzaja.
+    Dim shownItems As Collection
+    Dim shownEntry As Variant
+    Set shownItems = ShownItemsOf(topItem)
+
     On Error Resume Next
     Dim progRows As Object
     Set progRows = ApiGet("/items/" & JsonGetString(topItem, "id", "") & "/descendants")
@@ -1975,6 +2010,25 @@ Sub main()
             progKeys.Add JsonGetString(progRow, "id", "")
             progLabels.Add JsonGetString(progRow, "recordName", JsonGetString(progRow, "fileName", ""))
         Next progRow
+        ' What the drawing shows, with everything under it. The server takes each key once.
+        Dim progSeen As Object, shownRows As Object
+        Set progSeen = CreateObject("Scripting.Dictionary")
+        For Each progRow In progKeys
+            progSeen(CStr(progRow)) = True
+        Next progRow
+        For Each shownEntry In shownItems
+            Set shownRows = Nothing
+            Set shownRows = ApiGet("/items/" & JsonGetString(shownEntry, "id", "") & "/descendants")
+            If Not shownRows Is Nothing Then
+                For Each progRow In shownRows
+                    If Not progSeen.Exists(JsonGetString(progRow, "id", "")) Then
+                        progSeen(JsonGetString(progRow, "id", "")) = True
+                        progKeys.Add JsonGetString(progRow, "id", "")
+                        progLabels.Add JsonGetString(progRow, "recordName", JsonGetString(progRow, "fileName", ""))
+                    End If
+                Next progRow
+            End If
+        Next shownEntry
         ProgressStart "download", progKeys, progLabels
     End If
     gProgressPrevKey = ""
@@ -1986,6 +2040,15 @@ Sub main()
     If JsonGetString(topItem, "itemType", "") = "assembly" Then
         DownloadChildrenRecursive topItem, targetDir, seen
     End If
+    ' A drawing comes with the models it shows: without them it opens with empty views.
+    For Each shownEntry In shownItems
+        If TransferCancelled() Then Exit For
+        If Not seen.Exists(JsonGetString(shownEntry, "id", "")) Then
+            seen.Add JsonGetString(shownEntry, "id", ""), True
+            DownloadItem shownEntry, targetDir
+            If JsonGetString(shownEntry, "itemType", "") = "assembly" Then DownloadChildrenRecursive shownEntry, targetDir, seen
+        End If
+    Next shownEntry
 
     ' Ostatnia pobrana pozycja nie ma juz nastepnej, ktora by ja odhaczyla.
     If gProgressPrevKey <> "" Then ProgressMark gProgressPrevKey, "done"

@@ -286,6 +286,19 @@ save behavior.
 - Copying/registering/downloading a file through `storage/` assumes this folder is
   visible in this machine's filesystem.
 
+## Drawings as items of their own
+
+With an EasyPDM that has drawing items (`drawingItems` in `GET /config`, from 27.1.2), `SendDrawing`
+handles an active drawing. The first upload asks one question in the browser: a new drawing item, or
+a part or assembly to attach it to. The answer is kept in the drawing as `EasyPDM_ItemId` and
+`EasyPDM_DrawingFile` (the file name it was sent under), and an update asks nothing. A copy saved under
+another name does not match `EasyPDM_DrawingFile` and is asked about again. A drawing item is linked to
+the models on all its sheets (`GetViews`); links are only added, never removed. The older matching in
+`UploadDrawingForActiveDoc` is kept for servers before that.
+
+Files without the revision in their name never go through the shared storage folder: every revision
+would have the same path there, and the copy would overwrite the file of the released one.
+
 ## The drawing sheet
 
 How to set the sheet up and what Upload fills in, for users: [Drawing sheets](https://github.com/pawelcel/EasyPDM-SolidWorks-Addon/wiki/Drawing-sheets) on the wiki.

@@ -107,6 +107,9 @@ Private Const CUSTPROP_ITEM_NUMBER As String = "EasyPDM_ItemNumber"
 ' saved. The EasyPDM add-in reads it to mark outdated components; FreeCAD keeps the same
 ' stamp in the document's Meta.
 Private Const CUSTPROP_CONTENT_VERSION As String = "EasyPDM_ContentVersion"
+' The file name a drawing was last sent under. A drawing with this name goes to the item it was sent
+' to without a question; a copy saved under another name is another drawing and is asked about.
+Private Const CUSTPROP_DRAWING_FILE As String = "EasyPDM_DrawingFile"
 ' Nazwa elementu z PDM, zapisywana jako wlasciwosc dokumentu, zeby dalo sie ja wciagnac do
 ' wlasnych szablonow rysunku/tabelki ($PRP:"EasyPDM_Name"). Potrzebna zwlaszcza wtedy, gdy
 ' nazwa elementu NIE wchodzi w nazwe pliku (Ustawienia -> Numeracja): wtedy plik nazywa sie
@@ -163,7 +166,7 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2027-01-01.2"
+Private Const MACRO_REVISION As String = "2027-01-01.3"
 ' True makes every upload send the 3D view as STL instead of GLB: only to try the STL way on a
 ' SolidWorks whose GLB export works. Always False in a release.
 Private Const MESH_TEST_STL As Boolean = False
@@ -439,6 +442,8 @@ Private Function T_PL(ByVal key As String) As String
         Case "Dwg_NotPartOrAssembly": T_PL = "Znaleziony element nie jest Czescia ani Zlozeniem -- rysunki mozna podpinac tylko do nich."
         Case "Dwg_UploadedPrefix": T_PL = "Rysunek przeslany i podpiety do elementu nr "
         Case "Dwg_UploadedSuffix": T_PL = "."
+        Case "Dwg_ShowsUnknown": T_PL = "Rysunek jest wyslany, ale pokazuje pliki, ktorych nie ma jeszcze w EasyPDM albo ktorych SolidWorks nie otworzyl, wiec nie sa z nim powiazane:"
+        Case "Dwg_LinksFailed": T_PL = "Rysunek jest wyslany, ale nie udalo sie go powiazac z tym, co pokazuje. Powiazania mozna dodac w przegladarce. "
         Case "AlreadyLinkedConfirm": T_PL = "Ten dokument jest juz powiazany z elementem PDM. Podpiac biezaca wersje jako nowa rewizje/aktualizacje?"
         Case "AlreadyLinkedConfirmPrefix": T_PL = "Ten dokument jest juz powiazany z elementem PDM nr "
         Case "AlreadyLinkedConfirmSuffix": T_PL = ". Jesli to NIE jest ta sama czesc (np. zrobiles 'Zapisz jako' z innej, juz podpietej czesci) -- kliknij Nie i podepnij ten plik recznie do wlasciwego elementu. Podpiac biezaca wersje jako nowa rewizje/aktualizacje TEGO elementu?"
@@ -534,6 +539,8 @@ Private Function T_EN(ByVal key As String) As String
         Case "Dwg_NotPartOrAssembly": T_EN = "The found item is not a Part or an Assembly -- drawings can only be attached to those."
         Case "Dwg_UploadedPrefix": T_EN = "Drawing uploaded and attached to item number "
         Case "Dwg_UploadedSuffix": T_EN = "."
+        Case "Dwg_ShowsUnknown": T_EN = "The drawing is uploaded, but it shows files that are not in EasyPDM yet or that SOLIDWORKS has not opened, so they are not linked to it:"
+        Case "Dwg_LinksFailed": T_EN = "The drawing is uploaded, but it could not be linked to what it shows. The links can be added in the browser. "
         Case "AlreadyLinkedConfirm": T_EN = "This document is already linked to a PDM item. Attach the current version as a new revision/update?"
         Case "AlreadyLinkedConfirmPrefix": T_EN = "This document is already linked to PDM item #"
         Case "AlreadyLinkedConfirmSuffix": T_EN = ". If this is NOT the same part (e.g. you did a Save As from a different, already-linked part) -- click No and link this file manually to the correct item instead. Attach the current version as a new revision/update to THIS item?"
@@ -629,6 +636,8 @@ Private Function T_DE(ByVal key As String) As String
         Case "Dwg_NotPartOrAssembly": T_DE = "Das gefundene Element ist weder ein Teil noch eine Baugruppe -- Zeichnungen koennen nur daran angehaengt werden."
         Case "Dwg_UploadedPrefix": T_DE = "Zeichnung hochgeladen und an Element Nr. "
         Case "Dwg_UploadedSuffix": T_DE = " angehaengt."
+        Case "Dwg_ShowsUnknown": T_DE = "Die Zeichnung ist hochgeladen, zeigt aber Dateien, die noch nicht in EasyPDM sind oder die SOLIDWORKS nicht geoeffnet hat. Sie sind daher nicht mit ihr verknuepft:"
+        Case "Dwg_LinksFailed": T_DE = "Die Zeichnung ist hochgeladen, konnte aber nicht mit dem verknuepft werden, was sie zeigt. Die Verknuepfungen lassen sich im Browser anlegen. "
         Case "AlreadyLinkedConfirm": T_DE = "Dieses Dokument ist bereits mit einem PDM-Element verknuepft. Die aktuelle Version als neue Revision/Aktualisierung anhaengen?"
         Case "AlreadyLinkedConfirmPrefix": T_DE = "Dieses Dokument ist bereits mit PDM-Element Nr. "
         Case "AlreadyLinkedConfirmSuffix": T_DE = " verknuepft. Falls dies NICHT dasselbe Teil ist (z. B. haben Sie ein 'Speichern unter' von einem anderen, bereits verknuepften Teil gemacht) -- klicken Sie Nein und verknuepfen Sie diese Datei stattdessen manuell mit dem richtigen Element. Die aktuelle Version als neue Revision/Aktualisierung DIESES Elements anhaengen?"
@@ -2216,6 +2225,7 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
         Select Case swModel.GetType()
             Case SW_DOC_PART: ext = ".sldprt"
             Case SW_DOC_ASSEMBLY: ext = ".sldasm"
+            Case SW_DOC_DRAWING: ext = ".slddrw"
             Case Else: ext = ""
         End Select
     End If
@@ -2282,6 +2292,11 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
     ' wyrazenie ma sie odnosic wlasnie do niej, inaczej SolidWorks go nie rozwiaze.
     If role = "cad" Then SetMassPropertyOn swModel
     If role = "cad" Then SetMaterialPropertyOn swModel
+    If role = "drawing" Then
+        On Error Resume Next
+        GetCustPropMgrOn(swModel).Add3 CUSTPROP_DRAWING_FILE, SW_CUSTOM_INFO_TEXT, DocumentFileNameOf(swModel), SW_CUSTOM_PROPERTY_REPLACE
+        On Error GoTo 0
+    End If
 
     ' A fresh version stamp, saved into the file below and sent with it (see
     ' CUSTPROP_CONTENT_VERSION). Only for the CAD file itself: the server keeps stamps for
@@ -2323,6 +2338,13 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
         LogLine "PDM storage visible locally: " & storageRoot
     Else
         LogLine "PDM storage not visible from this machine (GET /config failed or empty response) -- will use plain HTTP upload."
+    End If
+
+    ' Without the revision in the name, every revision of the item has the same path there: the copy
+    ' would overwrite the file of the released one. Over HTTP each upload gets a file of its own.
+    If storageRoot <> "" And CadRevisionSuffix(itemId, revision) = "" Then
+        LogLine "The file name has no revision -- plain HTTP upload, so that earlier revisions keep their files."
+        storageRoot = ""
     End If
 
     Dim targetPath As String
@@ -2454,8 +2476,9 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
 End Function
 
 ' Entry point for an active Drawing (.SLDDRW) document -- see the SW_DOC_DRAWING branch in
-' main(). A drawing is never itself a PDM item; it documents an existing Part/Assembly.
-' Matched two ways, tried in order:
+' main(). With an EasyPDM from 27.1.2 on, SendDrawing below does all of it. The rest of this
+' procedure is for an older server, where a drawing is never itself a PDM item; it documents an
+' existing Part/Assembly. Matched two ways, tried in order:
 '   1) Read directly off the drawing's own views (FindLinkedCandidatesInDrawingViews below):
 '      each view (besides the sheet-format view itself) has a ReferencedDocument -- the
 '      actual Part/Assembly model it's showing. If that model is CURRENTLY OPEN in this
@@ -2480,6 +2503,12 @@ End Function
 ' GetNextView/ReferencedDocument) -- confirm on the first real run, especially that
 ' ReferencedDocument only resolves when the referenced model is actually open.
 Sub UploadDrawingForActiveDoc(ByVal swModel As Object, ByVal filePath As String)
+    If ServerTakesDrawingItems() Then
+        SendDrawing swModel, filePath
+        Exit Sub
+    End If
+    ' From here on: an EasyPDM server before 27.1.2, which has no drawing items.
+
     Dim candidateIds As Collection
     Set candidateIds = FindLinkedCandidatesInDrawingViews(swModel)
 
@@ -2640,6 +2669,306 @@ Sub UploadDrawingForActiveDoc(ByVal swModel As Object, ByVal filePath As String)
     End If
 
     UploadDrawingToItemNatively swModel, filePath, item
+End Sub
+
+' ============================================================================
+' A drawing with an EasyPDM from 27.1.2 on. The first upload asks one thing in the browser: whether
+' the drawing becomes an item of its own, or goes to a part or an assembly. The answer stays in the
+' document (EasyPDM_ItemId, EasyPDM_DrawingFile), so later uploads go to the same item and ask
+' nothing. A drawing item is linked to the parts and assemblies its views show.
+'
+' UNVERIFIED against a live SolidWorks install: GetViews, GetReferencedModelName and
+' GetOpenDocumentByName -- confirm on the first real run. Without them the views of the current
+' sheet are used, as in FindReferencedDocsInDrawingViews.
+' ============================================================================
+Function ServerTakesDrawingItems() As Boolean
+    Dim config As Object
+    ServerTakesDrawingItems = False
+    On Error Resume Next
+    Set config = ApiGet("/config")
+    If Not config Is Nothing Then ServerTakesDrawingItems = (JsonGetLong(config, "drawingItems", 0) <> 0)
+    On Error GoTo 0
+End Function
+
+' The item this drawing was sent to before, or Nothing: never sent, a copy under another name, or an
+' item that is gone. A drawing sent by an older macro has no file name in it; it is known by its name.
+Function SentDrawingItem(ByVal swModel As Object, ByVal filePath As String) As Object
+    Dim sentItemId As String, sentAs As String, sentAsResolved As String
+    Dim docFile As String, sameFile As Boolean
+    Dim sentItem As Object
+    Set SentDrawingItem = Nothing
+    sentItemId = GetLinkedItemIdOn(swModel)
+    If sentItemId = "" Or filePath = "" Then Exit Function
+    If Not ItemStillExists(sentItemId) Then
+        LogLine "Drawing: the item it was sent to (" & sentItemId & ") is gone."
+        Exit Function
+    End If
+
+    On Error Resume Next
+    GetCustPropMgrOn(swModel).Get4 CUSTPROP_DRAWING_FILE, False, sentAs, sentAsResolved
+    On Error GoTo 0
+    docFile = Mid(filePath, InStrRev(filePath, "\") + 1)
+    Set sentItem = ApiGet("/items/" & sentItemId)
+    If sentAs <> "" Then
+        sameFile = (LCase(sentAs) = LCase(docFile))
+    Else
+        sameFile = FileNameMatchesRecord(docFile, JsonGetString(sentItem, "recordName", ""))
+    End If
+    If sameFile Then
+        Set SentDrawingItem = sentItem
+    Else
+        LogLine "Drawing: """ & docFile & """ is a copy of the one sent as """ & sentAs & """ -- asking where it goes."
+    End If
+End Function
+
+' The models the drawing shows, on all its sheets, each once. The file names of those SolidWorks has
+' not opened go to notOpened.
+Function ShownDocuments(ByVal swDraw As Object, ByVal notOpened As Object) As Collection
+    Dim found As New Collection
+    Dim seenPaths As Object
+    Dim sheetViews As Variant, viewsOnSheet As Variant
+    Dim s As Long, v As Long
+    Set seenPaths = CreateObject("Scripting.Dictionary")
+
+    On Error Resume Next
+    sheetViews = swDraw.GetViews
+    On Error GoTo 0
+    If IsArray(sheetViews) Then
+        For s = LBound(sheetViews) To UBound(sheetViews)
+            viewsOnSheet = sheetViews(s)
+            If IsArray(viewsOnSheet) Then
+                For v = LBound(viewsOnSheet) To UBound(viewsOnSheet)
+                    AddShownDocument viewsOnSheet(v), found, seenPaths, notOpened
+                Next v
+            End If
+        Next s
+    Else
+        LogLine "Drawing: GetViews gave nothing -- the views of the current sheet only."
+        Set found = FindReferencedDocsInDrawingViews(swDraw)
+    End If
+    LogLine "Drawing: shows " & found.Count & " open model(s), " & notOpened.Count & " not opened."
+    Set ShownDocuments = found
+End Function
+
+Private Sub AddShownDocument(ByVal drawingView As Object, ByVal found As Collection, ByVal seenPaths As Object, ByVal notOpened As Object)
+    Dim shownDoc As Object
+    Dim modelPath As String, docKey As String
+    Set shownDoc = Nothing
+    modelPath = ""
+    If drawingView Is Nothing Then Exit Sub
+    On Error Resume Next
+    Set shownDoc = drawingView.ReferencedDocument
+    modelPath = drawingView.GetReferencedModelName()
+    If shownDoc Is Nothing And modelPath <> "" Then Set shownDoc = swApp.GetOpenDocumentByName(modelPath)
+    On Error GoTo 0
+    If shownDoc Is Nothing Then
+        If modelPath <> "" Then notOpened(Mid(modelPath, InStrRev(modelPath, "\") + 1)) = True
+        Exit Sub
+    End If
+    docKey = LCase(shownDoc.GetPathName())
+    If docKey = "" Then docKey = "objptr:" & ObjPtr(shownDoc)
+    If seenPaths.Exists(docKey) Then Exit Sub
+    seenPaths.Add docKey, True
+    found.Add shownDoc
+End Sub
+
+' The item of a shown model, "" when it is not in EasyPDM (any more).
+Private Function ShownItemId(ByVal shownDoc As Object) As String
+    ShownItemId = GetLinkedItemIdOn(shownDoc)
+    If ShownItemId = "" Then Exit Function
+    If Not ItemStillExists(ShownItemId) Then ShownItemId = ""
+End Function
+
+' The name proposed for a new drawing: its file name, except that SolidWorks calls a new drawing after
+' the model it was made from ("C0005(Bracket).A"). Then it is the name of that model's item.
+Private Function ProposedDrawingName(ByVal baseName As String, ByVal shownDocs As Collection) As String
+    Dim shownDoc As Variant
+    Dim itemName As String, itemNameResolved As String
+    ProposedDrawingName = baseName
+    If baseName = "" Then Exit Function
+    For Each shownDoc In shownDocs
+        If LCase(BaseNameFromPath(DocumentFileNameOf(shownDoc))) = LCase(baseName) Then
+            itemName = ""
+            On Error Resume Next
+            GetCustPropMgrOn(shownDoc).Get4 CUSTPROP_ITEM_NAME, False, itemName, itemNameResolved
+            On Error GoTo 0
+            If itemName <> "" Then ProposedDrawingName = itemName
+            Exit Function
+        End If
+    Next shownDoc
+End Function
+
+' The one question of a first upload. Nothing when it was cancelled.
+Function AskWhereDrawingGoes(ByVal proposedName As String) As Object
+    Dim ticket As String
+    Dim ticketData As Object
+    Set AskWhereDrawingGoes = Nothing
+    ticket = NewGuid()
+    If Not PublishCadRequest(ticket, proposedName, "drawing", "", 0) Then
+        OpenUrlInBrowser BuildBrowserCreateUrl(ticket, proposedName, "", 0, "drawing")
+    End If
+    Set ticketData = WaitForTicket(ticket)
+    If ticketData Is Nothing Then Exit Function
+    Set AskWhereDrawingGoes = ApiGet("/items/" & JsonGetString(ticketData, "itemId", ""))
+End Function
+
+' The revision in a model's own file name ("C0005(Bracket).B.SLDPRT" -> "B"), "" when it has none.
+Private Function RevisionInName(ByVal docFile As String) As String
+    Dim revRe As Object
+    Set revRe = CreateObject("VBScript.RegExp")
+    revRe.Pattern = "\.([A-Za-z]+)\.[^.]+$"
+    RevisionInName = ""
+    If revRe.Test(docFile) Then RevisionInName = UCase(revRe.Execute(docFile)(0).SubMatches(0))
+End Function
+
+' Tells EasyPDM which items the drawing shows. Links are only added: one made in the browser for
+' something the views do not show stays. A model drawn in its current revision is checked with it.
+' Returns what went wrong, "" when nothing did; models without an item go to unknownFiles.
+Private Function LinkShownItems(ByVal drawingId As String, ByVal shownDocs As Collection, ByVal unknownFiles As Object) As String
+    Dim knownRows As Object, knownById As Object
+    Dim knownRow As Variant, shownDoc As Variant
+    Dim shownId As String, docFile As String
+    LinkShownItems = ""
+    Set knownById = CreateObject("Scripting.Dictionary")
+
+    On Error Resume Next
+    Err.Clear
+    Set knownRows = ApiGet("/items/" & drawingId & "/drawing-links")
+    If Err.Number <> 0 Then
+        LinkShownItems = Err.Description
+        On Error GoTo 0
+        Exit Function
+    End If
+    On Error GoTo 0
+    If Not knownRows Is Nothing Then
+        For Each knownRow In knownRows
+            Set knownById(JsonGetString(knownRow, "id", "")) = knownRow
+        Next knownRow
+    End If
+
+    For Each shownDoc In shownDocs
+        docFile = DocumentFileNameOf(shownDoc)
+        If docFile = "" Then docFile = shownDoc.GetTitle()
+        shownId = ShownItemId(shownDoc)
+        On Error Resume Next
+        Err.Clear
+        If shownId = "" Then
+            unknownFiles(docFile) = True
+        ElseIf Not knownById.Exists(shownId) Then
+            ApiPostJson "/items/" & drawingId & "/shown-items", "{""itemId"":" & JsonStr(shownId) & "}"
+            If Err.Number = 0 Then LogLine "Drawing: linked to " & docFile & "."
+        ElseIf JsonGetLong(knownById(shownId), "toCheck", 0) <> 0 Then
+            If RevisionInName(docFile) <> "" And RevisionInName(docFile) = UCase(JsonGetString(knownById(shownId), "shownRevisionLabel", "")) Then
+                ApiPostJson "/items/" & drawingId & "/shown-items/" & shownId & "/checked", _
+                            "{""revision"":" & JsonGetLong(knownById(shownId), "shownRevision", 1) & "}"
+                If Err.Number = 0 Then LogLine "Drawing: checked with " & docFile & "."
+            End If
+        End If
+        If Err.Number <> 0 Then
+            LinkShownItems = Err.Description
+            LogLine "Drawing: could not link " & docFile & ": " & Err.Description
+        End If
+        On Error GoTo 0
+    Next shownDoc
+End Function
+
+Sub SendDrawing(ByVal swModel As Object, ByVal filePath As String)
+    Dim targetItem As Object, sentInfo As Object
+    Dim shownDocs As Collection
+    Dim unknownFiles As Object
+    Dim targetId As String, saveFolder As String
+    Dim linkProblem As String, unknownList As String
+    Dim unknownFile As Variant
+    Dim failNum As Long, failText As String
+    gProgressStarted = False
+    Set unknownFiles = CreateObject("Scripting.Dictionary")
+
+    On Error GoTo Failed
+    Set shownDocs = ShownDocuments(swModel, unknownFiles)
+    Set targetItem = SentDrawingItem(swModel, filePath)
+
+    ' A new part drawn at once: it goes first when the user agrees, so that the drawing can be
+    ' attached or linked to it.
+    If targetItem Is Nothing And shownDocs.Count = 1 And unknownFiles.Count = 0 Then
+        If ShownItemId(shownDocs(1)) = "" Then
+            If MsgBoxFront(T("Dwg_ReferencedPartNotLinkedPrompt"), vbYesNo + vbQuestion, T("AppTitle")) = vbYes Then
+                Dim modelPath As String, modelType As String, modelName As String
+                Dim modelInfo As Object
+                If Not GetDocInfo(shownDocs(1), modelPath, modelType, modelName) Then Exit Sub
+                Set modelInfo = UploadPartOrAssemblyDoc(shownDocs(1), modelPath, modelType, modelName)
+                If modelInfo Is Nothing Then
+                    LogLine "Drawing: the model it shows was not uploaded -- done."
+                    Exit Sub
+                End If
+                ProgressMark TOP_DOCUMENT_PROGRESS_KEY, "done"
+                ProgressFinish
+            End If
+        End If
+    End If
+
+    Dim progressKeys As New Collection
+    Dim progressLabels As New Collection
+    progressKeys.Add TOP_DOCUMENT_PROGRESS_KEY
+    progressLabels.Add ProgressLabelFor(filePath)
+    ProgressStart "upload", progressKeys, progressLabels
+    ProgressMark TOP_DOCUMENT_PROGRESS_KEY, "active"
+
+    If targetItem Is Nothing Then
+        Set targetItem = AskWhereDrawingGoes(ProposedDrawingName(BaseNameFromPath(filePath), shownDocs))
+        If targetItem Is Nothing Then
+            If Not gCancelledFromBrowser Then MsgBoxFront T("CancelledNothingSent"), vbInformation, T("AppTitle")
+            LogLine "=== Finished: the question where the drawing goes was cancelled/timed out ==="
+            Exit Sub
+        End If
+    End If
+    targetId = JsonGetString(targetItem, "id", "")
+
+    saveFolder = GetDownloadFolder()
+    If saveFolder = "" And InStrRev(filePath, "\") > 0 Then saveFolder = Left(filePath, InStrRev(filePath, "\") - 1)
+    If Not IsAbsoluteFolder(saveFolder & "\") Then saveFolder = AskTargetFolder(T("PromptTargetFolder"), T("TitleTargetFolder"))
+    If saveFolder = "" Then
+        LogLine "Drawing: no target folder -- done."
+        Exit Sub
+    End If
+    EnsureDirectory saveFolder
+
+    Set sentInfo = PushToExistingItem(swModel, targetId, filePath, saveFolder, "drawing")
+    If sentInfo Is Nothing Then
+        LogLine "=== Finished without uploading the drawing (in review, or no new revision) ==="
+        Exit Sub
+    End If
+    UploadPdfAttachment swModel, targetId, JsonGetLong(sentInfo, "itemNumber", 0), JsonGetString(sentInfo, "name", ""), JsonGetLong(sentInfo, "revision", 1)
+    On Error GoTo Failed
+
+    If JsonGetString(targetItem, "itemType", "") = "drawing" Then
+        linkProblem = LinkShownItems(targetId, shownDocs, unknownFiles)
+    Else
+        unknownFiles.RemoveAll
+    End If
+    ProgressMark TOP_DOCUMENT_PROGRESS_KEY, "done"
+    ProgressFinish
+    LogLine "=== Finished: drawing sent to item #" & NumberTextOf(targetItem) & " ==="
+
+    If linkProblem <> "" Then MsgBoxFront T("Dwg_LinksFailed") & linkProblem, vbExclamation, T("AppTitle")
+    If unknownFiles.Count > 0 Then
+        For Each unknownFile In unknownFiles.Keys
+            unknownList = unknownList & "- " & unknownFile & vbCrLf
+        Next unknownFile
+        MsgBoxFront T("Dwg_ShowsUnknown") & vbCrLf & vbCrLf & unknownList, vbInformation, T("AppTitle")
+    End If
+    Exit Sub
+
+Failed:
+    failNum = Err.Number
+    failText = Err.Description
+    LogLine "=== ERROR (" & failNum & "): " & failText & " ==="
+    If gProgressStarted Then ProgressMark TOP_DOCUMENT_PROGRESS_KEY, "failed"
+    If failNum = ERR_AUTH Then
+        MsgBoxFront T("SessionExpiredPrompt") & vbCrLf & vbCrLf & T("RunLogPrefix") & LogFilePath(), vbExclamation, T("AppTitle")
+        SetSessionToken ""
+    Else
+        MsgBoxFront T("ErrorPrefix") & failText & vbCrLf & vbCrLf & T("RunLogPrefix") & LogFilePath(), vbCritical, T("AppTitle")
+    End If
 End Sub
 
 ' Czy nazwa pliku to DOKLADNIE nazwa rekordu elementu z PDM (z litera rewizji i
@@ -4022,7 +4351,7 @@ End Sub
 ' allow attaching files in that status), asks for consent to create a new revision plus an
 ' optional comment -- the exact same mechanism as in the web app (PATCH /items/{id}/status
 ' bumps the revision number). Returns Nothing if the user declined the new revision.
-Function PushToExistingItem(ByVal swModel As Object, ByVal itemId As String, ByVal filePath As String, ByVal targetFolder As String) As Object
+Function PushToExistingItem(ByVal swModel As Object, ByVal itemId As String, ByVal filePath As String, ByVal targetFolder As String, Optional ByVal role As String = "cad") As Object
     Dim item As Object
     Set item = ApiGet("/items/" & itemId)
 
@@ -4108,7 +4437,11 @@ Function PushToExistingItem(ByVal swModel As Object, ByVal itemId As String, ByV
     Dim uploadErrNum As Long, uploadErrDesc As String
     On Error Resume Next
     Err.Clear
-    RenameAndUpload swModel, filePath, itemId, itemNumber, fileName, revision, targetFolder
+    ' The title block first, so the saved drawing and its PDF carry it. After the new revision above,
+    ' so that it shows that one.
+    If role = "drawing" Then FillDrawingSheet swModel, itemId
+    Err.Clear
+    RenameAndUpload swModel, filePath, itemId, itemNumber, fileName, revision, targetFolder, role
     uploadErrNum = Err.Number
     uploadErrDesc = Err.Description
     On Error GoTo 0
@@ -5459,10 +5792,8 @@ Sub main()
         Exit Sub
     End If
 
-    ' A Drawing (.SLDDRW) is never itself a PDM item -- it's documentation FOR an existing
-    ' Part/Assembly, uploaded as a "drawing"-role attachment on that item instead. Never
-    ' linked via the EasyPDM_ItemId custom property (nothing above ever sets it on a
-    ' Drawing), so this is handled as its own early, separate path -- entirely before (and
+    ' A Drawing (.SLDDRW) is a drawing item, or documentation FOR an existing Part/Assembly,
+    ' uploaded with the role "drawing" either way, so this is handled as its own early, separate path -- entirely before (and
     ' instead of) the itemTypeGuess-based Part/Assembly dispatch below, which assumes the
     ' active document itself becomes/updates a top-level item.
     If swApp.ActiveDoc.GetType() = SW_DOC_DRAWING Then
