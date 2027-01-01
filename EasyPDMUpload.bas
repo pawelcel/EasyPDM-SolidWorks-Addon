@@ -163,7 +163,7 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2027-01-01.1"
+Private Const MACRO_REVISION As String = "2027-01-01.2"
 ' True makes every upload send the 3D view as STL instead of GLB: only to try the STL way on a
 ' SolidWorks whose GLB export works. Always False in a release.
 Private Const MESH_TEST_STL As Boolean = False
@@ -235,6 +235,9 @@ Private gStlRefused As Boolean
 ' starcie main: zmienne modulu VBA potrafia przezyc miedzy uruchomieniami makra, a
 ' pozostawiona tu prawda zatrzymywalaby kazdy kolejny bieg, zanim by ruszyl.
 Private gCancelledFromBrowser As Boolean
+' The candidate being sent (SendCandidate): its files go to it instead of the item. "" during an
+' ordinary upload; main clears it at the start of every run.
+Private gCandidateId As String
 
 Private Const SW_SCREENSHOT_BACKGROUND As Long = 3355443   ' RGB(51, 51, 51)
 
@@ -367,6 +370,15 @@ End Function
 
 Private Function T_PL(ByVal key As String) As String
     Select Case key
+        Case "Cand_On": T_PL = "Kandydat jest wlaczony: wysylanie nie zmienia elementu, tylko dodaje obok Twoja wersje, do wyboru przez kierownika projektu."
+        Case "Cand_Off": T_PL = "Kandydat jest wylaczony: wysylanie zastepuje plik elementu."
+        Case "Cand_NotInPdmSuffix": T_PL = " nie ma jeszcze w EasyPDM. Kandydat potrzebuje istniejacego elementu: wylacz opcje Kandydat i najpierw wyslij ten plik."
+        Case "Cand_ServerTooOld": T_PL = "Ten serwer EasyPDM nie zna jeszcze kandydatow. Zeby wyslac plik, wylacz opcje Kandydat."
+        Case "Cand_Drawing": T_PL = "Kandydata wysyla sie z czesci albo zlozenia, nie z rysunku. Rysunek wyslij po wybraniu kandydata, z wylaczona opcja Kandydat."
+        Case "Cand_ConfirmPrefix": T_PL = "Wyslac ten dokument jako kandydata do elementu "
+        Case "Cand_ConfirmSuffix": T_PL = "? Sam element sie nie zmieni."
+        Case "Cand_SentPrefix": T_PL = "Wyslano jako kandydata do "
+        Case "Cand_SentSuffix": T_PL = ". Sam element sie nie zmienil."
         Case "StatusWaitingForBrowser": T_PL = "EasyPDM: oczekiwanie na przegladarke... (Esc anuluje)"
         Case "TitleLoginToPdm": T_PL = "Logowanie do PDM"
         Case "PromptApiAddress": T_PL = "Adres API EasyPDM:"
@@ -453,6 +465,15 @@ End Function
 
 Private Function T_EN(ByVal key As String) As String
     Select Case key
+        Case "Cand_On": T_EN = "Candidate is on: Upload leaves the item as it is and puts your version beside it, for the project's lead to pick."
+        Case "Cand_Off": T_EN = "Candidate is off: Upload replaces the item's file."
+        Case "Cand_NotInPdmSuffix": T_EN = " is not in EasyPDM yet. A candidate needs an item that is there: switch Candidate off and upload it first."
+        Case "Cand_ServerTooOld": T_EN = "This EasyPDM server does not know candidates yet. Switch Candidate off to upload."
+        Case "Cand_Drawing": T_EN = "A candidate is sent from the part or assembly, not from its drawing. Upload the drawing once the candidate has been picked, with Candidate off."
+        Case "Cand_ConfirmPrefix": T_EN = "Send this document as a candidate for item "
+        Case "Cand_ConfirmSuffix": T_EN = "? The item itself will not change."
+        Case "Cand_SentPrefix": T_EN = "Sent as a candidate for "
+        Case "Cand_SentSuffix": T_EN = ". The item itself has not changed."
         Case "StatusWaitingForBrowser": T_EN = "EasyPDM: waiting for the browser... (Esc to cancel)"
         Case "TitleLoginToPdm": T_EN = "Log in to PDM"
         Case "PromptApiAddress": T_EN = "EasyPDM API address:"
@@ -539,6 +560,15 @@ End Function
 
 Private Function T_DE(ByVal key As String) As String
     Select Case key
+        Case "Cand_On": T_DE = "Kandidat ist eingeschaltet: Hochladen laesst das Element unveraendert und legt Ihre Version daneben, zur Auswahl durch die Projektleitung."
+        Case "Cand_Off": T_DE = "Kandidat ist ausgeschaltet: Hochladen ersetzt die Datei des Elements."
+        Case "Cand_NotInPdmSuffix": T_DE = " ist noch nicht in EasyPDM. Ein Kandidat braucht ein vorhandenes Element: Schalten Sie Kandidat aus und laden Sie die Datei zuerst hoch."
+        Case "Cand_ServerTooOld": T_DE = "Dieser EasyPDM-Server kennt noch keine Kandidaten. Schalten Sie Kandidat zum Hochladen aus."
+        Case "Cand_Drawing": T_DE = "Ein Kandidat wird aus dem Teil oder der Baugruppe gesendet, nicht aus der Zeichnung. Laden Sie die Zeichnung nach der Auswahl des Kandidaten hoch, mit ausgeschaltetem Kandidat."
+        Case "Cand_ConfirmPrefix": T_DE = "Dieses Dokument als Kandidat fuer Element "
+        Case "Cand_ConfirmSuffix": T_DE = " senden? Das Element selbst aendert sich nicht."
+        Case "Cand_SentPrefix": T_DE = "Als Kandidat fuer "
+        Case "Cand_SentSuffix": T_DE = " gesendet. Das Element selbst hat sich nicht geaendert."
         Case "StatusWaitingForBrowser": T_DE = "EasyPDM: Warten auf den Browser... (Esc zum Abbrechen)"
         Case "TitleLoginToPdm": T_DE = "Anmeldung bei PDM"
         Case "PromptApiAddress": T_DE = "EasyPDM-API-Adresse:"
@@ -728,6 +758,34 @@ End Function
 Sub SetDownloadFolder(ByVal folder As String)
     SaveSetting APP_SETTINGS_NAME, SETTINGS_SECTION, "DownloadFolder", folder
 End Sub
+
+' The Candidate switch (the add-in's button sets the same value): while it is on, Upload puts the
+' document beside the item's valid file instead of replacing it -- see SendCandidate.
+Function CandidateOn() As Boolean
+    CandidateOn = (GetSetting(APP_SETTINGS_NAME, SETTINGS_SECTION, "Candidate", "0") = "1")
+End Function
+
+' Run without the add-in (Tools -> Macro -> Run, procedure SwitchCandidate): turns it on or off.
+' The add-in also looks for this procedure to tell whether the compiled macro next to it knows
+' candidates, so do not rename it.
+Sub SwitchCandidate()
+    If CandidateOn() Then
+        SaveSetting APP_SETTINGS_NAME, SETTINGS_SECTION, "Candidate", "0"
+        MsgBoxFront T("Cand_Off"), vbInformation, T("AppTitle")
+    Else
+        SaveSetting APP_SETTINGS_NAME, SETTINGS_SECTION, "Candidate", "1"
+        MsgBoxFront T("Cand_On"), vbInformation, T("AppTitle")
+    End If
+End Sub
+
+' Where this upload's files go: the item, or the candidate being sent.
+Function FilesPath(ByVal itemId As String) As String
+    If gCandidateId <> "" Then
+        FilesPath = "/candidates/" & gCandidateId & "/files"
+    Else
+        FilesPath = "/items/" & itemId & "/attachments"
+    End If
+End Function
 
 ' Recursively creates path and all missing parent directories -- identical to
 ' EasyPDMDownload.bas's own copy (duplicated per this module's no-shared-import
@@ -3552,7 +3610,7 @@ Sub UploadStepAttachment(ByVal swModel As Object, ByVal itemId As String, ByVal 
     Dim stepDisplayName As String
     stepDisplayName = RecordNameFor(itemId, itemNumber, name) & "." & RevisionLabel(revision) & ".step"
 
-    ApiUploadFile "/items/" & itemId & "/attachments", tempPath, stepDisplayName, "role", "step"
+    ApiUploadFile FilesPath(itemId), tempPath, stepDisplayName, "role", "step"
     LogLine "Uploaded STEP attachment for item " & itemId & " as """ & stepDisplayName & """ (from " & tempPath & ")."
 
     Kill tempPath
@@ -3658,7 +3716,7 @@ Sub UploadMeshAttachment(ByVal swModel As Object, ByVal itemId As String, ByVal 
     meshDisplayName = RecordNameFor(itemId, itemNumber, name) & "." & RevisionLabel(revision) & "." & meshExt
 
     Err.Clear
-    ApiUploadFile "/items/" & itemId & "/attachments", meshPath, meshDisplayName, "role", "mesh"
+    ApiUploadFile FilesPath(itemId), meshPath, meshDisplayName, "role", "mesh"
     If Err.Number <> 0 Then
         If meshExt = "stl" Then gStlRefused = True Else gMeshRefused = True
         LogLine "3D view: the server did not take the " & UCase(meshExt) & " (" & Err.Description & ") -- it needs EasyPDM 26.12.1 or later for a GLB, 26.12.6 for an STL, and ." & meshExt & " among its allowed file types if it has a list. No more of them in this run."
@@ -3878,7 +3936,7 @@ Sub UploadModelImageAttachment(ByVal swModel As Object, ByVal itemId As String, 
     Dim imageDisplayName As String
     imageDisplayName = RecordNameFor(itemId, itemNumber, name) & "." & RevisionLabel(revision) & ".png"
 
-    ApiUploadFile "/items/" & itemId & "/attachments", tempPath, imageDisplayName, "role", "image"
+    ApiUploadFile FilesPath(itemId), tempPath, imageDisplayName, "role", "image"
     LogLine "Uploaded model image for item " & itemId & " as """ & imageDisplayName & """ (from " & tempPath & ")."
 
     Kill tempPath
@@ -5043,6 +5101,24 @@ End Function
 Sub PushCadPropertiesToPdm(ByVal model As Object, ByVal itemId As String)
     If Len(itemId) = 0 Then Exit Sub
 
+    Dim fields As String
+    fields = CadPropertyFields(model)
+    If Len(fields) = 0 Then Exit Sub
+
+    On Error Resume Next
+    Err.Clear
+    ApiPatchJson "/items/" & itemId & "/properties", "{" & fields & "}"
+    If Err.Number <> 0 Then
+        LogLine "PushCadPropertiesToPdm: PATCH /properties failed (" & Err.Description & ") -- values not saved in PDM."
+        Err.Clear
+    Else
+        LogLine "PushCadPropertiesToPdm: saved {" & fields & "} on item " & itemId & "."
+    End If
+    On Error GoTo 0
+End Sub
+
+' The same mass and material as JSON fields ("mass":"1.2","material":"..."), "" when there are none.
+Function CadPropertyFields(ByVal model As Object) As String
     Dim mgr As Object
     Set mgr = GetCustPropMgrOn(model)
 
@@ -5092,19 +5168,8 @@ Sub PushCadPropertiesToPdm(ByVal model As Object, ByVal itemId As String)
         fields = fields & """material"":" & JsonStr(matResolved)
     End If
 
-    If Len(fields) = 0 Then Exit Sub
-
-    On Error Resume Next
-    Err.Clear
-    ApiPatchJson "/items/" & itemId & "/properties", "{" & fields & "}"
-    If Err.Number <> 0 Then
-        LogLine "PushCadPropertiesToPdm: PATCH /properties failed (" & Err.Description & ") -- values not saved in PDM."
-        Err.Clear
-    Else
-        LogLine "PushCadPropertiesToPdm: saved {" & fields & "} on item " & itemId & "."
-    End If
-    On Error GoTo 0
-End Sub
+    CadPropertyFields = fields
+End Function
 
 ' Rozwiazana masa przychodzi jako tekst w ustawieniach dokumentu -- bywa z jednostka
 ' ("1234.56 g") i z przecinkiem dziesietnym w polskiej lokalizacji. Pole Masa w PDM jest
@@ -5176,6 +5241,183 @@ Function ItemStillExists(ByVal itemId As String) As Boolean
 End Function
 
 
+' Sends the document as a candidate: this person's version, kept beside the item's valid file until
+' the project's lead picks it. Nothing on the item changes, so it goes also while somebody else
+' holds the item or the item is released. Only the document itself goes: its components are items
+' of their own, and each can have candidates of its own. Always over HTTP, never through the
+' shared storage folder (RenameAndUpload's other way), where a file of the same name is the valid one.
+'
+' UNVERIFIED against a live SolidWorks install -- confirm on the first real run.
+Sub SendCandidate(ByVal swModel As Object, ByVal filePath As String)
+    Dim baseVersion As String, stamped As Boolean
+    Dim failNum As Long, failText As String
+    Dim stampMgr As Object
+    baseVersion = ""
+    stamped = False
+    gProgressStarted = False
+    gMeshRefused = False
+    gStlRefused = False
+
+    Dim docLabel As String
+    docLabel = Mid(filePath, InStrRev(filePath, "\") + 1)
+    If docLabel = "" Then docLabel = swModel.GetTitle()
+
+    Dim itemId As String
+    itemId = GetLinkedItemIdOn(swModel)
+    If itemId <> "" Then
+        If Not ItemStillExists(itemId) Then itemId = ""
+    End If
+    If itemId = "" Or filePath = "" Then
+        MsgBoxFront docLabel & T("Cand_NotInPdmSuffix"), vbExclamation, T("AppTitle")
+        LogLine "Candidate: the document is not linked to an item -- done."
+        Exit Sub
+    End If
+
+    On Error GoTo Failed
+    Dim item As Object
+    Set item = ApiGet("/items/" & itemId)
+    Dim itemNumber As Long, itemName As String, revision As Long, recordText As String
+    itemNumber = JsonGetLong(item, "itemNumber", 0)
+    itemName = JsonGetString(item, "fileName", "")
+    revision = JsonGetLong(item, "revisionNumber", 1)
+    If revision = 0 Then revision = 1
+    recordText = NumberTextOf(item) & " (" & itemName & ")"
+
+    ' As an ordinary upload asks: a document saved under another name carries the old item along.
+    If MsgBoxFront(T("Cand_ConfirmPrefix") & recordText & T("Cand_ConfirmSuffix"), vbYesNo + vbQuestion, T("AppTitle")) <> vbYes Then
+        LogLine "Candidate: not confirmed -- done."
+        Exit Sub
+    End If
+
+    ' The components directly under the assembly, each by its item.
+    Dim bomJson As String
+    bomJson = "null"
+    If swModel.GetType() = SW_DOC_ASSEMBLY Then
+        Dim tree As Object, models As Object, edge As Variant
+        Dim bomQty As Object, childId As String
+        Set tree = DiscoverComponentTree(swModel)
+        Set models = tree("models")
+        Set bomQty = CreateObject("Scripting.Dictionary")
+        For Each edge In tree("edges")
+            If edge("parent") = swModel.GetPathName() Then
+                childId = GetLinkedItemIdOn(models(edge("child")))
+                If childId = "" Then
+                    MsgBoxFront Mid(edge("child"), InStrRev(edge("child"), "\") + 1) & T("Cand_NotInPdmSuffix"), vbExclamation, T("AppTitle")
+                    LogLine "Candidate: component " & edge("child") & " is not linked to an item -- done."
+                    Exit Sub
+                End If
+                If bomQty.Exists(childId) Then
+                    bomQty(childId) = bomQty(childId) + edge("qty")
+                Else
+                    bomQty.Add childId, edge("qty")
+                End If
+            End If
+        Next edge
+        Dim bomKey As Variant, bomRows As String
+        bomRows = ""
+        For Each bomKey In bomQty.Keys
+            If bomRows <> "" Then bomRows = bomRows & ","
+            bomRows = bomRows & "{""itemId"":" & JsonStr(CStr(bomKey)) & ",""quantity"":" & CStr(bomQty(bomKey)) & "}"
+        Next bomKey
+        If bomRows <> "" Then bomJson = "[" & bomRows & "]"
+    End If
+
+    Dim keys As New Collection
+    Dim labels As New Collection
+    keys.Add TOP_DOCUMENT_PROGRESS_KEY
+    labels.Add ProgressLabelFor(filePath)
+    ProgressStart "upload", keys, labels
+    ProgressMark TOP_DOCUMENT_PROGRESS_KEY, "active"
+
+    Dim started As Object, startErrNum As Long, startErrText As String
+    On Error Resume Next
+    Err.Clear
+    Set started = ApiPostJson("/items/" & itemId & "/candidates", "{}")
+    startErrNum = Err.Number
+    startErrText = Err.Description
+    If startErrNum <> 0 And startErrNum <> ERR_AUTH Then
+        ' The item is there; when its candidates are not, the server is from before them.
+        Dim known As Object
+        Err.Clear
+        Set known = ApiGet("/items/" & itemId & "/candidates")
+        If Err.Number <> 0 Then startErrText = T("Cand_ServerTooOld")
+    End If
+    On Error GoTo Failed
+    If startErrNum <> 0 Then Err.Raise startErrNum, "EasyPDM", startErrText
+    gCandidateId = JsonGetString(started, "id", "")
+    If gCandidateId = "" Then Err.Raise ERR_API, "EasyPDM", T("Cand_ServerTooOld")
+
+    ' What this version was made from, read before the new stamp takes its place: the server tells
+    ' the lead when the item's valid file has changed since.
+    Dim rawStamp As String, resolvedStamp As String, contentVersion As String
+    Dim saveErrors As Long, saveWarnings As Long
+    SetMassPropertyOn swModel
+    SetMaterialPropertyOn swModel
+    Set stampMgr = GetCustPropMgrOn(swModel)
+    contentVersion = NewGuid()
+    On Error Resume Next
+    stampMgr.Get4 CUSTPROP_CONTENT_VERSION, False, rawStamp, resolvedStamp
+    baseVersion = rawStamp
+    stampMgr.Add3 CUSTPROP_CONTENT_VERSION, SW_CUSTOM_INFO_TEXT, contentVersion, SW_CUSTOM_PROPERTY_REPLACE
+    stamped = True
+    Err.Clear
+    swModel.Save3 0, saveErrors, saveWarnings
+    If Err.Number <> 0 Or saveErrors <> 0 Then LogLine "Candidate: the save reported " & Err.Description & " (errors=" & saveErrors & ")."
+    On Error GoTo Failed
+
+    Dim sentName As String
+    sentName = RecordNameFor(itemId, itemNumber, itemName)
+    sentName = sentName & CadRevisionSuffix(itemId, revision) & Mid(filePath, InStrRev(filePath, "."))
+    ApiUploadFile FilesPath(itemId), filePath, sentName, "role", "cad", "contentVersion", contentVersion
+    ' The STEP, and with it the picture and the 3D view.
+    UploadStepAttachment swModel, itemId, itemNumber, itemName, revision
+
+    Dim body As String, fields As String
+    fields = CadPropertyFields(swModel)
+    body = "{""bom"":" & bomJson
+    If baseVersion <> "" Then body = body & ",""baseVersion"":" & JsonStr(baseVersion)
+    If fields <> "" Then body = body & "," & fields
+    body = body & "}"
+    ApiPostJson "/candidates/" & gCandidateId & "/submit", body
+    gCandidateId = ""
+
+    ProgressMark TOP_DOCUMENT_PROGRESS_KEY, "done"
+    ProgressFinish
+    LogLine "=== Finished: sent as a candidate for item #" & NumberTextOf(item) & " ==="
+    MsgBoxFront T("Cand_SentPrefix") & recordText & T("Cand_SentSuffix"), vbInformation, T("AppTitle")
+    Exit Sub
+
+Failed:
+    failNum = Err.Number
+    failText = Err.Description
+    Resume Undo
+Undo:
+    gCandidateId = ""
+    LogLine "=== ERROR (" & failNum & "): " & failText & " ==="
+    On Error Resume Next
+    If stamped Then
+        ' Not sent: the document still is what it was made from.
+        If baseVersion <> "" Then
+            stampMgr.Add3 CUSTPROP_CONTENT_VERSION, SW_CUSTOM_INFO_TEXT, baseVersion, SW_CUSTOM_PROPERTY_REPLACE
+        Else
+            stampMgr.Delete2 CUSTPROP_CONTENT_VERSION
+        End If
+        swModel.Save3 0, saveErrors, saveWarnings
+    End If
+    If gProgressStarted Then
+        ProgressMark TOP_DOCUMENT_PROGRESS_KEY, "failed"
+        ProgressFinish
+    End If
+    On Error GoTo 0
+    If failNum = ERR_AUTH Then
+        MsgBoxFront T("SessionExpiredPrompt") & vbCrLf & vbCrLf & T("RunLogPrefix") & LogFilePath(), vbExclamation, T("AppTitle")
+        SetSessionToken ""
+    Else
+        MsgBoxFront T("ErrorPrefix") & failText & vbCrLf & vbCrLf & T("RunLogPrefix") & LogFilePath(), vbCritical, T("AppTitle")
+    End If
+End Sub
+
+
 ' ============================================================================
 ' Entry point -- run via Tools -> Macro -> Run (or F5 in the VBA editor).
 ' ============================================================================
@@ -5183,6 +5425,7 @@ End Function
 Sub main()
     LogLine "=== EasyPDM macro started (revision " & MACRO_REVISION & ") ==="
     gCancelledFromBrowser = False
+    gCandidateId = ""
 
     On Error Resume Next
     Set swApp = Application.SldWorks
@@ -5205,6 +5448,16 @@ Sub main()
         Exit Sub
     End If
     LogLine "Active document: """ & filePath & """, detected type: " & itemTypeGuess
+
+    If CandidateOn() Then
+        If swApp.ActiveDoc.GetType() = SW_DOC_DRAWING Then
+            MsgBoxFront T("Cand_Drawing"), vbExclamation, T("AppTitle")
+            LogLine "Candidate: the active document is a drawing -- done."
+        Else
+            SendCandidate swApp.ActiveDoc, filePath
+        End If
+        Exit Sub
+    End If
 
     ' A Drawing (.SLDDRW) is never itself a PDM item -- it's documentation FOR an existing
     ' Part/Assembly, uploaded as a "drawing"-role attachment on that item instead. Never

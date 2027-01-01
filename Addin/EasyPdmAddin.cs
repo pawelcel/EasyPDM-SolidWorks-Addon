@@ -50,6 +50,7 @@ namespace EasyPDM.SolidWorksAddin
         {
             ("Upload", "Send the active document to EasyPDM", nameof(OnUpload), nameof(OnDocumentEnable), "U", Color.FromArgb(29, 78, 216)),
             ("Download", "Download an item from EasyPDM with its components", nameof(OnDownload), "", "D", Color.FromArgb(21, 128, 61)),
+            ("Candidate", "While this is on, Upload leaves the item as it is and puts your version beside it, for the project's lead to pick", nameof(OnCandidate), nameof(OnCandidateEnable), "C", Color.FromArgb(109, 40, 217)),
             ("Folder", "Choose the folder for downloaded and uploaded files", nameof(OnFolder), "", "F", Color.FromArgb(161, 98, 7)),
             ("Lock", "Lock the active document's item for editing, or release your lock", nameof(OnLock), nameof(OnLockEnable), "L", Color.FromArgb(180, 83, 9)),
             ("Report", "Report a problem with the active document's item, in the browser", nameof(OnReport), nameof(OnDocumentEnable), "!", Color.FromArgb(190, 18, 60)),
@@ -236,9 +237,25 @@ namespace EasyPDM.SolidWorksAddin
             return _lockKnown.Action == "lock" ? 1 : 0;
         }
 
+        public int OnCandidateEnable() => Settings.Candidate ? 3 : 1;
+
+        /// The switch the Upload macro reads (its CandidateOn): pressed while it is on.
+        public void OnCandidate() => Settings.Candidate = !Settings.Candidate;
+
+        /// A macro compiled before candidates ignores the switch and would replace the valid file.
+        private bool MacroKnowsCandidates()
+        {
+            const string file = "EasyPDMUpload.swp";
+            var methods = MacroMethods(Path.Combine(Path.GetDirectoryName(typeof(EasyPdmAddin).Assembly.Location) ?? "", file));
+            if (methods.Length == 0 || FindModule(methods, "EasyPDMUpload", "SwitchCandidate") != null) return true; // none listed: RunMacro says why
+            Tell("EasyPDM: " + T("The macro {0} next to the add-in does not know candidates yet and would replace the item's file. Nothing was sent. Put the newer compiled macro there, or switch Candidate off.", file), swMessageBoxIcon_e.swMbStop);
+            return false;
+        }
+
         public void OnUpload()
         {
-            if (EnsureSignedIn() && !RefuseOutdated())
+            // Older files do not stop a candidate: EasyPDM shows the lead what has changed since.
+            if (EnsureSignedIn() && (Settings.Candidate ? MacroKnowsCandidates() : !RefuseOutdated()))
                 RunMacro("EasyPDMUpload.swp", "EasyPDMUpload", "main");
             RefreshPanel();
         }

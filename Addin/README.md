@@ -11,6 +11,7 @@ menu and the **EasyPDM document panel** in the Task Pane.
 |---|---|
 | **Upload** | Runs the Upload macro (`EasyPDMUpload.swp`, `main`). Refused first when the document, or a component of the assembly, is older than its file in EasyPDM: download the newest, then upload. |
 | **Download** | Runs the Download macro (`EasyPDMDownload.swp`, `main`). |
+| **Candidate** | A switch, pressed while it is on: Upload then sends the active part or assembly as a candidate beside the item's valid file, and the project's lead picks in EasyPDM. Nothing is refused for being outdated or locked. Without the add-in: run the macro's `SwitchCandidate`. Needs the EasyPDM release after 27.1.1. |
 | **Folder** | Chooses, with the system folder browser, the folder downloaded and uploaded files go to; Upload and Download then use it without asking. |
 | **Lock** | Locks the active document's item for editing, or releases your lock: pressed while you hold the lock, greyed out for a released item or someone else's lock. |
 | **Report** | Opens the active document's item in the browser with EasyPDM's *Report a problem* form on it. Needs EasyPDM 26.12.18; an older server shows just the item. |

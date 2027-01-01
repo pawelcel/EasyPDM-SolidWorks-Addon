@@ -48,6 +48,18 @@ namespace EasyPDM.SolidWorksAddin
             }
         }
 
+        /// Upload sends a candidate beside the item's valid file instead of replacing it. Shared
+        /// with the Upload macro, which reads it under the same name.
+        public static bool Candidate
+        {
+            get => Get("Candidate", "0") == "1";
+            set
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(Key))
+                    key.SetValue("Candidate", value ? "1" : "0");
+            }
+        }
+
         /// The API address, e.g. "http://server:5000/api".
         public static string BaseUrl => Get("ApiBaseUrl", DefaultBaseUrl).TrimEnd('/');
 
