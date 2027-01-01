@@ -163,13 +163,16 @@ Private Const SW_CUSTOM_INFO_TEXT As Long = 30              ' swCustomInfoType_e
 Private Const SW_CUSTOM_PROPERTY_REPLACE As Long = 2        ' swCustomPropertyAddOption_e.swCustomPropertyReplaceValue
 ' Bumped by hand on every change and written into the first log line, so a log shows at once
 ' whether the latest macro was imported or an older copy ran (happened twice in testing).
-Private Const MACRO_REVISION As String = "2026-12-28.1"
+Private Const MACRO_REVISION As String = "2027-01-01.1"
 ' True makes every upload send the 3D view as STL instead of GLB: only to try the STL way on a
 ' SolidWorks whose GLB export works. Always False in a release.
 Private Const MESH_TEST_STL As Boolean = False
 
 ' Item id -> its number as shown, filled by RecordNameFor and read by NumberTextFor.
 Private shownNumbers As Object
+' Item id -> True when its CAD files go without the revision in their name, filled by RecordNameFor
+' and read by CadRevisionSuffix.
+Private stableFileNames As Object
 ' A GLB with less geometry than this many bytes is compared with an STL of the same model -- see
 ' UploadMeshAttachment. A larger one is taken as it is, without the cost of a second export.
 Private Const MESH_SMALL_GLB As Long = 8000
@@ -2120,10 +2123,25 @@ Function RecordNameFor(ByVal itemId As String, ByVal fallbackNumber As Long, ByV
     If it Is Nothing Then Exit Function
     If shownNumbers Is Nothing Then Set shownNumbers = CreateObject("Scripting.Dictionary")
     shownNumbers(itemId) = NumberTextOf(it)
+    ' An EasyPDM before this setting does not send the field: the revision is then in the name.
+    If stableFileNames Is Nothing Then Set stableFileNames = CreateObject("Scripting.Dictionary")
+    stableFileNames(itemId) = (JsonGetLong(it, "revisionInFileName", 1) = 0)
     recordText = JsonGetString(it, "recordName", "")
     ' Nazwa elementu wchodzi do recordName surowa -- sanityzujemy calosc. SanitizeFilename
     ' podmienia tylko znaki zakazane w nazwach plikow, nawiasow nie rusza.
     If Len(recordText) > 0 Then RecordNameFor = SanitizeFilename(recordText)
+End Function
+
+' ".A" for the CAD file of an item whose name has just been read by RecordNameFor, or nothing:
+' Settings -> Numbering in EasyPDM can leave the revision out of the part's, assembly's and drawing's
+' own file, so that whatever points to it survives a new revision. The STEP, the PDF, the picture and
+' the 3D view always carry the revision.
+Function CadRevisionSuffix(ByVal itemId As String, ByVal revision As Long) As String
+    CadRevisionSuffix = "." & RevisionLabel(revision)
+    If stableFileNames Is Nothing Then Exit Function
+    If stableFileNames.Exists(itemId) Then
+        If stableFileNames(itemId) Then CadRevisionSuffix = ""
+    End If
 End Function
 
 Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVal itemId As String, ByVal itemNumber As Long, ByVal name As String, ByVal revision As Long, ByVal targetFolder As String, Optional ByVal role As String = "cad") As Boolean
@@ -2145,7 +2163,8 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
     End If
 
     Dim newFilename As String
-    newFilename = RecordNameFor(itemId, itemNumber, name) & "." & RevisionLabel(revision) & ext
+    newFilename = RecordNameFor(itemId, itemNumber, name)
+    newFilename = newFilename & CadRevisionSuffix(itemId, revision) & ext
 
     ' UNVERIFIED against a live SolidWorks install for this SPECIFIC use (same-format
     ' native Save As, as opposed to UploadStepAttachment's format-CONVERTING SaveAs) --
@@ -2352,7 +2371,9 @@ Function RenameAndUpload(ByVal swModel As Object, ByVal filePath As String, ByVa
         Dim existingCad As Variant
         For Each existingCad In existingCadAttachments
             ' The role as well: a plain attachment somebody gave the same name is not this file.
-            If JsonGetString(existingCad, "fileName", "") = newFilename And JsonGetString(existingCad, "role", "") = role Then
+            ' And the revision: without it in the name, the file of a released one is called the same.
+            If JsonGetString(existingCad, "fileName", "") = newFilename And JsonGetString(existingCad, "role", "") = role _
+               And JsonGetLong(existingCad, "revisionNumber", revision) = revision Then
                 previousIds.Add JsonGetString(existingCad, "id", "")
             End If
         Next existingCad

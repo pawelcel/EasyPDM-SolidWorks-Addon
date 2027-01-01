@@ -6,6 +6,9 @@ and the drawing sheet were released with EasyPDM itself; see the
 
 ## [Unreleased]
 
+### Added
+- **One file name for the life of an item.** When EasyPDM is set to leave the revision out of the CAD file name (Settings → Numbering, in the EasyPDM release after 27.1.1), the part, assembly and drawing files of items created from then on are called `C0005.SLDPRT` in every revision, so assemblies and drawings need no repointing after a new one. STEP and PDF files keep the revision in their name. With an older EasyPDM nothing changes.
+
 ### Fixed
 - **Download takes the item's CAD file.** An ordinary attachment of the same revision, such as a certificate in PDF, or the file of another CAD program, could be fetched instead of the SOLIDWORKS file. It is now taken only when the item has no CAD file. Of two CAD files of one revision, the newer one is fetched.
 
