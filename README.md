@@ -37,7 +37,7 @@ on the wiki, and in [`Addin/README.md`](Addin/README.md).
 |---|---|
 | **Upload** | Sends the active part, assembly (with its components) or drawing to EasyPDM; a new item is created or picked in the browser — [Upload and Download](https://github.com/pawelcel/EasyPDM-SolidWorks-Addon/wiki/Upload-and-Download) |
 | **Download** | Picks an item in the browser and opens it, with all of an assembly's components |
-| **Candidate** | While it is pressed, Upload leaves the item as it is and puts your version beside it; the project's lead picks the one that becomes valid (needs the EasyPDM release after 27.1.1) |
+| **Candidate** | While it is pressed, Upload leaves the item as it is and puts your version beside it; the project's lead picks the one that becomes valid (needs EasyPDM 27.1.2) |
 | **Folder** | Chooses once where downloaded and uploaded files go — [The folder](https://github.com/pawelcel/EasyPDM-SolidWorks-Addon/wiki/Upload-and-Download#the-folder) |
 | **Lock** | Locks the item you are changing, or releases your lock |
 | **Report** | Opens the active document's item in the browser with EasyPDM's *Report a problem* form on it |
